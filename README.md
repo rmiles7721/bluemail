@@ -1,3 +1,6 @@
+Offshoot of the blueMail mail reader listed below, this is an Android client for offline mail use.
+
+
 blueMail Offline Mail Reader
 ============================
 
