@@ -1,0 +1,34 @@
+# blueMail for Android
+
+An Android offline mail reader for BBS mail packets, written in Kotlin and Jetpack Compose.
+The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, which were used as the spec.
+
+## Features
+- **Formats:** QWK, QWKE (long To/From/Subject, area flags, alias) and Blue Wave v3, for both reading and replies.
+  The reply files are `.REP` for QWK and `.NEW` (containing a `.UPL`, plus a `.UPI` for older doors) for Blue Wave.
+- **Transfer:** FTP, FTPS (explicit), or implicit TLS. The port is configurable, and you can choose passive or active mode and a remote folder.
+  A sync first uploads waiting replies and then downloads the new packet. The packet name can use wildcards (`*.qwk`), or be an exact name for BBSes that build the packet on request and don't list it.
+- **Offline-first:** downloaded packets are kept on the device. You can switch between packets, and read state is saved for each packet.
+  Replies wait in the Outbox until the next sync. Passwords are encrypted with an Android Keystore key.
+- **UI:** Material 3 Expressive, with:
+  - Dynamic color and the expressive motion scheme
+  - Split button (Sync), connected button groups (filters, FTP security), segmented lists and a floating toolbar with a FAB (reader)
+  - A search field built into the app bar
+  - Shape-morph icons and loading indicators
+  - Adaptive list-detail-extra layout (areas, messages, reader) for phones, foldables and tablets
+  - Edge-to-edge drawing and predictive back
+
+## Build
+```
+cd android
+./gradlew assembleRelease      # signed only if keystore.properties exists
+./gradlew testDebugUnitTest    # packet tests, screenshot tests (build/shots)
+```
+For the FTP end-to-end test, set `BLUEMAIL_FTP_PORT` and `BLUEMAIL_FTP_ROOT`; it needs a server with the user `ray` and the password `secret`.
+
+## Not yet
+- SOUP, OMEN and Hippo packets
+- ARJ and LHA archives (only ZIP is supported)
+- Adding and dropping areas offline
+- Taglines
+- ANSI color in bulletins
