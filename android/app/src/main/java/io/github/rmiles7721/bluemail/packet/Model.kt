@@ -43,10 +43,10 @@ data class Message(
     val body: String,
     /** Netmail: the recipient's address, where the packet gives one. */
     val toAddress: String? = null,
-    /** Set when the message was carried over unread from an older packet (that packet's file name). */
-    val source: String? = null,
+    /** Row id in the message database; 0 for a message read straight from a packet file. */
+    val dbId: Long = 0,
 ) {
-    val key get() = if (source == null) "$areaNumber:$index" else "$source|$areaNumber:$index"
+    val key get() = if (dbId > 0) "$areaNumber:#$dbId" else "$areaNumber:$index"
 }
 
 class Bulletin(val name: String, val text: String)

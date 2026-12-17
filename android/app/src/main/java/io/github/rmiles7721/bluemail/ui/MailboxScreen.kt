@@ -1,5 +1,7 @@
 package io.github.rmiles7721.bluemail.ui
 
+import androidx.compose.material3.ListItem
+import androidx.compose.foundation.clickable
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -236,23 +238,65 @@ fun MailboxScreen(
                 inputField = inputField,
                 navigationIcon = { TipIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", leave) },
                 actions = {
-                    PacketMenu(state.packets, state.packetName, vm::switchPacket, vm::deletePacket,
+                    PacketMenu(state.packets, vm::deletePacket,
                         onShare = { name -> vm.packetFile(name)?.let { sharePacket(ctx, it) } })
                     TipIconButton(Icons.Outlined.Edit, "BBS settings", onEditProfile)
                 },
             )
             ExpandedFullScreenSearchBar(state = searchState, inputField = inputField) {
                 val q = query.text.toString().trim()
-                val results = remember(q, packet) {
-                    if (q.length < 2 || packet == null) emptyList()
-                    else packet.areas.flatMap { it.messages }.filter {
-                        it.subject.contains(q, true) || it.from.contains(q, true) ||
-                            it.to.contains(q, true) || it.body.contains(q, true)
-                    }.take(300)
+                // Searches every stored message: area/echo names, subjects, from/to names,
+                // node numbers (sender, recipient, and origin lines in the text) and message text.
+                val (areaHits, results) = remember(q, packet) {
+                    if (q.length < 2 || packet == null) emptyList<Area>() to emptyList()
+                    else {
+                        val areas = packet.areas.filter {
+                            it.displayName.contains(q, true) || it.tag.contains(q, true) || it.number == q
+                        }
+                        val msgs = packet.areas.flatMap { it.messages }.filter {
+                            it.subject.contains(q, true) || it.from.contains(q, true) || it.to.contains(q, true) ||
+                                it.netAddress?.contains(q, true) == true || it.toAddress?.contains(q, true) == true ||
+                                it.body.contains(q, true)
+                        }.sortedByDescending { it.epochMillis ?: 0L }.take(500)
+                        areas to msgs
+                    }
                 }
-                MessageList(results, state.read, showArea = packet, selectedKey = null) { m ->
-                    scope.launch { searchState.animateToCollapsed() }
-                    openItem(SEARCH, m.key)
+                val total = remember(packet) { packet?.areas?.sumOf { it.messages.size } ?: 0 }
+                Column {
+                    if (q.length < 2) {
+                        Text(
+                            "Search $total stored messages by area name, subject, person, node number (e.g. 1:3634/12) or text.",
+                            Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        if (areaHits.isNotEmpty()) {
+                            Text("Areas", Modifier.padding(start = 16.dp, top = 8.dp),
+                                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            areaHits.take(20).forEach { a ->
+                                ListItem(
+                                    headlineContent = { Text(a.displayName) },
+                                    supportingContent = { Text("${a.messages.size} messages" + if (a.tag.isNotBlank() && a.tag != a.displayName) " · ${a.tag}" else "") },
+                                    modifier = Modifier.clickable {
+                                        scope.launch { searchState.animateToCollapsed() }
+                                        openList(a.number)
+                                    },
+                                )
+                            }
+                        }
+                        Text(
+                            if (results.size >= 500) "Messages (first 500)" else "Messages (${results.size})",
+                            Modifier.padding(start = 16.dp, top = 8.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (results.isEmpty()) {
+                            Text("No messages match", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            MessageList(results, state.read, showArea = packet, selectedKey = null) { m ->
+                                scope.launch { searchState.animateToCollapsed() }
+                                openItem(SEARCH, m.key)
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -548,21 +592,16 @@ private fun SyncControls(syncStep: String?, onSync: (SyncMode) -> Unit, onImport
 }
 
 @Composable
-private fun PacketMenu(
-    packets: List<String>, current: String?, onSwitch: (String) -> Unit, onDelete: (String) -> Unit,
-    onShare: (String) -> Unit,
-) {
+private fun PacketMenu(packets: List<String>, onDelete: (String) -> Unit, onShare: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TipIconButton(Icons.Outlined.Inventory2, "Downloaded packets", { open = true }, enabled = packets.isNotEmpty())
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
             packets.forEach { name ->
                 DropdownMenuItem(
-                    text = {
-                        Text(name, fontWeight = if (name == current) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    onClick = { open = false; onSwitch(name) },
+                    // Messages live in the database; packet files are only kept to share or re-import.
+                    text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = { open = false; onShare(name) },
                     trailingIcon = {
                         Row {
                             TipIconButton(Icons.Outlined.Share, "Share this packet", { open = false; onShare(name) })

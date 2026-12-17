@@ -78,6 +78,33 @@ class NetmailShotTest {
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/shots/$name.png")
 
     @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun searchAreasAndNodes() {
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Shadowscope").onFirst().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Netmail").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        shot("s0-search-empty")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextInput("3634")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Area Management Request").fetchSemanticsNodes().isNotEmpty() }
+        shot("s1-search-node")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextClearance()
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextInput("netm")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Areas").fetchSemanticsNodes().isNotEmpty() }
+        shot("s2-search-area")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun keepSetting() {
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Edit Shadowscope").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Use global setting (30 days)").performScrollTo().performClick()
+        compose.waitForIdle()
+        shot("k1-keep-per-bbs")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun netmailAndLookup() {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Edit Shadowscope").performClick()

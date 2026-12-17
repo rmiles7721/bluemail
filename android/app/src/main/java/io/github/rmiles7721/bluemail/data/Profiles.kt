@@ -39,6 +39,8 @@ data class BbsProfile(
     val saveFolderUri: String = "",
     /** Nodelists to fetch from the BBS's FTP, one per line: "folder/FILE.Z*". */
     val nodelists: String = "",
+    /** Days to keep read messages; null uses the global setting. */
+    val keepDays: Int? = null,
 )
 
 /** AES-GCM with a key that never leaves the Android Keystore. */
@@ -104,6 +106,7 @@ class ProfileStore(context: Context) {
                 notifyNewMail = o.optBoolean("notifyNewMail", true),
                 saveFolderUri = o.optString("saveFolderUri"),
                 nodelists = o.optString("nodelists"),
+                keepDays = if (o.has("keepDays")) o.getInt("keepDays") else null,
             )
         }
     }
@@ -123,6 +126,7 @@ class ProfileStore(context: Context) {
                     .put("notifyNewMail", p.notifyNewMail)
                     .put("saveFolderUri", p.saveFolderUri)
                     .put("nodelists", p.nodelists)
+                    .apply { p.keepDays?.let { put("keepDays", it) } }
             )
         }
         val tmp = File(file.parentFile, "profiles.json.tmp")

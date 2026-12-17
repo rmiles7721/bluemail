@@ -104,16 +104,18 @@ object SyncEngine {
                         runCatching { io.github.rmiles7721.bluemail.data.PhoneFolder.savePacket(app, profile.saveFolderUri, stored, bytes) }
                             .onFailure { e -> parts += "Not saved to phone folder: ${e.message}" }
                     }
-                    val packet = box.open(stored)!!.second // also makes it the open packet
+                    val imported = box.import(box.packetFile(stored)!!)
                     newPacket = stored
-                    // Count only this download, not unread mail carried over from older packets.
-                    newMessages = packet.areas.sumOf { a -> a.messages.count { it.source == null } }
-                    personal = packet.areas.sumOf { a -> a.messages.count { it.isPersonal && it.source == null } }
+                    // Only messages not already stored count as new.
+                    newMessages = imported.added
+                    personal = imported.personal
                     parts += "Got $name: ${plural(newMessages, "message", "messages")}" +
                         if (personal > 0) " ($personal to you)" else ""
                 } catch (e: NoNewMailException) {
                     parts += "No new mail"
                 }
+                // Retention: drop read messages and packet files past the keep limit.
+                box.purge(io.github.rmiles7721.bluemail.data.AppSettings(app).keepDaysFor(profile))
                 // Nodelists change weekly; refresh them on a sync when they're over 6 days old.
                 if (profile.nodelists.isNotBlank() && box.nodelistAgeMillis() > NODELIST_MAX_AGE) {
                     step("Updating nodelists…")

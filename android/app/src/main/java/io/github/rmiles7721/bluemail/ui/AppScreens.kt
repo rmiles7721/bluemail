@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.rmiles7721.bluemail.BuildConfig
+import io.github.rmiles7721.bluemail.data.AppSettings
+import androidx.compose.material3.OutlinedButton
 
 /** The main screen's overflow menu. */
 @Composable
@@ -65,15 +67,54 @@ private fun SimpleScreen(title: String, onBack: () -> Unit, content: @Composable
     ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { content() } }
 }
 
-/** Global settings (colors, etc.) will go here. */
+/** Global settings. */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) = SimpleScreen("Settings", onBack) {
-    Text(
-        "No settings yet.",
-        Modifier.align(Alignment.Center),
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { AppSettings(ctx) }
+    var keep by remember { mutableStateOf(settings.keepDays) }
+    Column(
+        Modifier.align(Alignment.TopStart).fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Messages", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+        KeepDaysPicker("Keep read messages for", keep, globalDays = null, onChange = { v ->
+            keep = v ?: AppSettings.DEFAULT_KEEP_DAYS
+            settings.keepDays = keep
+        })
+        Text("Counted from when a message was downloaded. Unread messages are never deleted. " +
+            "Each BBS can override this in Edit BBS.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Pick how long to keep read messages. With [globalDays] set (per-BBS use), the first
+ * choice is "Use global setting" and stands for null.
+ */
+@Composable
+fun KeepDaysPicker(label: String, value: Int?, globalDays: Int?, onChange: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val text = when {
+        value == null && globalDays != null -> "Use global setting (${AppSettings.label(globalDays)})"
+        value == null -> AppSettings.label(AppSettings.DEFAULT_KEEP_DAYS)
+        else -> AppSettings.label(value)
+    }
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(onClick = { open = true }) { Text(text) }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (globalDays != null) DropdownMenuItem(
+                    text = { Text("Use global setting (${AppSettings.label(globalDays)})") },
+                    onClick = { open = false; onChange(null) },
+                )
+                AppSettings.KEEP_CHOICES.forEach { d ->
+                    DropdownMenuItem(text = { Text(AppSettings.label(d)) }, onClick = { open = false; onChange(d) })
+                }
+            }
+        }
+    }
 }
 
 @Composable

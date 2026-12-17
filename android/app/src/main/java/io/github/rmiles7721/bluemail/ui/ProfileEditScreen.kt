@@ -84,6 +84,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
     var notify by rememberSaveable { mutableStateOf(original.notifyNewMail) }
     var saveFolder by rememberSaveable { mutableStateOf(original.saveFolderUri) }
     var nodelists by rememberSaveable { mutableStateOf(original.nodelists) }
+    var keepDays by rememberSaveable { mutableStateOf(original.keepDays) }
     var nodelistStatus by remember { mutableStateOf(id?.let(vm::nodelistStatus)) }
     var updatingNodelists by remember { mutableStateOf(false) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -116,7 +117,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
         username = user.trim(), password = pass, security = security, passive = passive,
         remoteDir = dir.trim(), downloadName = download.trim().ifEmpty { "*.qwk" }, uploadName = upload.trim(),
         autoSync = autoSync, autoSyncMinutes = if (intervalMinutes >= 15) intervalMinutes else original.autoSyncMinutes,
-        notifyNewMail = notify, saveFolderUri = saveFolder, nodelists = nodelists.trim(),
+        notifyNewMail = notify, saveFolderUri = saveFolder, nodelists = nodelists.trim(), keepDays = keepDays,
     )
 
     Scaffold(
@@ -235,6 +236,15 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                     Text("Type at least one nodelist line above to turn on the button.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            Section("Keep messages") {
+                val global = io.github.rmiles7721.bluemail.data.AppSettings(androidx.compose.ui.platform.LocalContext.current).keepDays
+                KeepDaysPicker(
+                    label = "Keep read messages for", value = keepDays, globalDays = global, onChange = { keepDays = it },
+                )
+                Text("Counted from when a message was downloaded. Unread messages are never deleted. " +
+                    "Packet files are deleted on the same schedule.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Section("Auto-sync") {
                 SwitchRow("Sync automatically", "Sends waiting replies and fetches new mail in the background", autoSync) {

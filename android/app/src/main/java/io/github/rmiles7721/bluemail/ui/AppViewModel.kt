@@ -129,9 +129,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _mailbox.update { it.copy(loading = true) }
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                val opened = b.open(packetName)
-                val st = b.state()
-                Snapshot(opened, st.read[opened?.first].orEmpty().toSet(), b.outbox(), b.packets().map { it.name }, b.lastSync)
+                _profiles.value.firstOrNull { it.id == b.profileId }?.let { p ->
+                    b.purge(io.github.rmiles7721.bluemail.data.AppSettings(getApplication()).keepDaysFor(p))
+                }
+                val opened = b.open()
+                Snapshot(opened, b.openedRead, b.outbox(), b.packets().map { it.name }, b.lastSync)
             }
         }
         result.onSuccess { s ->
@@ -172,8 +174,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun packetFile(name: String): java.io.File? = box?.packetFile(name)
 
-    fun switchPacket(name: String) = viewModelScope.launch { reload(name) }
-
     fun deletePacket(name: String) {
         val b = box ?: return
         viewModelScope.launch {
@@ -190,19 +190,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val ctx = getApplication<Application>()
                     val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported"
-                    b.addPacket(name, bytes).name
+                    b.import(b.addPacket(name, bytes)).added
                 }
             }
-            ok.onSuccess { reload(it) }
+            ok.onSuccess { n -> _mailbox.update { it.copy(message = "Imported $n new messages") }; reload(null) }
                 .onFailure { e -> _mailbox.update { it.copy(message = "Import failed: ${e.message}") } }
         }
     }
 
     fun setRead(keys: Collection<String>, read: Boolean) {
         val b = box ?: return
-        val name = _mailbox.value.packetName ?: return
         _mailbox.update { it.copy(read = if (read) it.read + keys else it.read - keys.toSet()) }
-        viewModelScope.launch(Dispatchers.IO) { b.setRead(name, keys, read) }
+        viewModelScope.launch(Dispatchers.IO) { b.setRead(keys, read) }
     }
 
     fun saveReply(r: OutgoingReply) {

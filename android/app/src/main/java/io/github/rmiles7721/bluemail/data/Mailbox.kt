@@ -3,6 +3,9 @@ package io.github.rmiles7721.bluemail.data
 import android.content.Context
 import io.github.rmiles7721.bluemail.packet.Archive
 import io.github.rmiles7721.bluemail.packet.Area
+import io.github.rmiles7721.bluemail.packet.AreaFlag
+import io.github.rmiles7721.bluemail.packet.Bulletin
+import io.github.rmiles7721.bluemail.packet.PacketFormat
 import io.github.rmiles7721.bluemail.packet.Message
 import io.github.rmiles7721.bluemail.packet.PacketLoader
 import io.github.rmiles7721.bluemail.packet.OutgoingReply
@@ -16,133 +19,178 @@ import java.util.Locale
 
 /**
  * Everything kept on the device for one BBS:
- *   packets/   downloaded packets, kept as downloaded (newest first in the UI)
- *   current/   the open packet, unpacked
- *   state.json which packet is open and which messages have been read
+ *   messages.db  every downloaded message, with its read state (see [MessageDb])
+ *   meta.json    the latest packet's header, areas and bulletins (replies are built from it)
+ *   packets/     downloaded packet files, kept until the retention limit
  *   outbox.json / sent.json   replies waiting for upload / already uploaded
+ * state.json is the read state from before the database (0.5.x and earlier); it is
+ * imported once and then left alone.
  */
 class Mailbox(context: Context, val profileId: String) {
     private val root = File(context.filesDir, "bbs/$profileId").apply { mkdirs() }
     private val packetsDir = File(root, "packets").apply { mkdirs() }
-    private val currentDir = File(root, "current")
+    private val workDir = File(root, "current")
     private val stateFile = File(root, "state.json")
+    private val metaFile = File(root, "meta.json")
+    private val migratedFile = File(root, "db-imported")
     private val outboxFile = File(root, "outbox.json")
     private val sentFile = File(root, "sent.json")
+    private val db = dbFor(context, profileId, root)
 
     fun packets(): List<File> =
         (packetsDir.listFiles() ?: emptyArray()).filter { it.isFile }.sortedByDescending { it.lastModified() }
 
-    /** Store a freshly downloaded/imported packet and make it the open one. */
+    /** Store a freshly downloaded packet file. Call [import] to add its messages. */
     fun addPacket(remoteName: String, bytes: ByteArray): File {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val f = File(packetsDir, "$stamp-${remoteName.substringAfterLast('/')}")
+        val base = remoteName.substringAfterLast('/')
+        // Two downloads in the same second get "-2", "-3"… instead of overwriting each other.
+        var f = File(packetsDir, "$stamp-$base")
+        var n = 2
+        while (f.exists()) f = File(packetsDir, "$stamp-${n++}-$base")
         f.writeBytes(bytes)
         return f
     }
 
     fun packetFile(name: String): File? = File(packetsDir, name).takeIf { it.isFile }
 
+    /** Delete a packet file. Its messages stay in the database. */
     fun deletePacket(name: String) {
         File(packetsDir, name).delete()
-        val st = state()
-        st.read.remove(name)
-        st.allRead -= name
-        if (st.current == name) st.current = null
-        saveState(st)
+    }
+
+    /** Parse a stored packet file. */
+    @Synchronized
+    fun parse(file: File): Packet {
+        workDir.deleteRecursively()
+        file.inputStream().use { Archive.unzip(it, workDir) }
+        return PacketLoader.load(workDir).also { workDir.deleteRecursively() }
+    }
+
+    /** Add a downloaded packet's messages to the database and make its header the current one. */
+    @Synchronized
+    fun import(file: File, readKeys: Set<String> = emptySet()): MessageDb.Imported {
+        val p = parse(file)
+        val result = db.import(file.name, p, file.lastModified(), readKeys)
+        saveMeta(p)
+        return result
     }
 
     /**
-     * Unpack and parse [name] (or the current/newest packet). The newest packet also
-     * carries every still-unread message from older packets, so a new sync never hides
-     * mail that hasn't been read; those messages keep their read state in their own packet.
-     * An older packet opened from the packet list is shown on its own.
+     * Everything stored for this BBS as one packet: the latest packet's header, areas and
+     * bulletins, with every message in the database. Returns null before the first download.
+     * Read keys for it are in [openedRead].
      */
-    fun open(name: String? = null): Pair<String, Packet>? {
-        val st = state()
-        val all = packets()
-        val target = name ?: st.current ?: all.firstOrNull()?.name ?: return null
-        val file = File(packetsDir, target)
-        if (!file.exists()) return null
-        currentDir.deleteRecursively()
-        file.inputStream().use { Archive.unzip(it, currentDir) }
-        var packet = PacketLoader.load(currentDir)
-        if (target == all.firstOrNull()?.name) packet = withOlderUnread(packet, all.drop(1), st)
-        if (st.current != target) st.current = target
-        saveState(st)
-        return target to packet
-    }
-
-    private fun withOlderUnread(newest: Packet, older: List<File>, st: State): Packet {
-        val carried = LinkedHashMap<String, MutableList<Message>>() // area number -> messages, oldest first
-        val extraAreas = LinkedHashMap<String, Area>()
-        val known = newest.areas.associateBy { it.number }
-        val seen = HashSet<String>() // area:number, so a message in two packets shows once
-        newest.areas.forEach { a -> a.messages.forEach { if (it.number > 0) seen += "${a.number}:${it.number}" } }
-        val tmp = File(root, "older")
-        for (f in older) { // newest first, so duplicates keep the most recent copy
-            if (f.name in st.allRead) continue
-            val p = runCatching {
-                tmp.deleteRecursively()
-                f.inputStream().use { Archive.unzip(it, tmp) }
-                PacketLoader.load(tmp)
-            }.getOrNull() ?: continue
-            val read = st.read[f.name].orEmpty()
-            var unread = 0
-            for (a in p.areas) for (m in a.messages) {
-                if (m.key in read) continue
-                unread++
-                if (m.number > 0 && !seen.add("${a.number}:${m.number}")) continue
-                carried.getOrPut(a.number) { mutableListOf() }.add(0, m.copy(source = f.name))
-                if (a.number !in known && a.number !in extraAreas) extraAreas[a.number] = a.copy(messages = emptyList())
-            }
-            if (unread == 0) st.allRead += f.name
-        }
-        tmp.deleteRecursively()
-        if (carried.isEmpty()) return newest
-        val areas = newest.areas.map { a -> carried[a.number]?.let { a.copy(messages = sortOlderFirst(it) + a.messages) } ?: a } +
-            extraAreas.values.map { a -> a.copy(messages = sortOlderFirst(carried.getValue(a.number))) }
-        return newest.copy(areas = areas)
-    }
-
-    private fun sortOlderFirst(list: List<Message>) = list.sortedWith(compareBy({ it.epochMillis ?: 0L }, { it.number }))
-
-    // ---- read state ----
-
-    /** [allRead]: older packets with nothing unread left, so they needn't be opened again. */
-    class State(var current: String?, val read: MutableMap<String, MutableSet<String>>, val allRead: MutableSet<String> = mutableSetOf())
-
     @Synchronized
-    fun state(): State {
-        if (!stateFile.exists()) return State(null, mutableMapOf())
-        val o = JSONObject(stateFile.readText())
-        val read = mutableMapOf<String, MutableSet<String>>()
-        o.optJSONObject("read")?.let { r ->
-            r.keys().forEach { k ->
+    fun open(): Pair<String, Packet>? {
+        migrateIfNeeded()
+        val meta = loadMeta() ?: return null
+        val (byArea, read) = db.load()
+        val known = meta.areas.map { it.number }.toSet()
+        val areas = meta.areas.map { it.copy(messages = byArea[it.number].orEmpty()) } +
+            byArea.keys.filter { it !in known }.map { Area(it, "", "", emptySet(), byArea.getValue(it)) }
+        openedRead = read
+        return "messages" to meta.copy(areas = areas)
+    }
+
+    /** Read keys for the last [open]. */
+    var openedRead: Set<String> = emptySet()
+        private set
+
+    /** Keys are message keys ("area:#id"). */
+    fun setRead(keys: Collection<String>, read: Boolean) {
+        db.setRead(keys.mapNotNull { it.substringAfter(":#", "").toLongOrNull() }, read)
+    }
+
+    /**
+     * Retention: delete read messages and packet files downloaded more than [days] days
+     * ago. Unread messages are never deleted. 0 keeps everything.
+     */
+    @Synchronized
+    fun purge(days: Int): Int {
+        if (days <= 0) return 0
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        val removed = db.purgeRead(cutoff)
+        packets().filter { it.lastModified() < cutoff }.forEach { it.delete() }
+        return removed
+    }
+
+    fun messageCount() = db.count()
+
+    /** First open after updating: import every packet already on the phone, keeping its read marks. */
+    private fun migrateIfNeeded() {
+        if (migratedFile.exists()) return
+        val read = readOldState()
+        for (f in packets().reversed()) { // oldest first, so the newest packet's header wins
+            runCatching { import(f, read[f.name].orEmpty()) }
+        }
+        migratedFile.writeText("1")
+    }
+
+    private fun readOldState(): Map<String, Set<String>> {
+        if (!stateFile.exists()) return emptyMap()
+        return runCatching {
+            val r = JSONObject(stateFile.readText()).optJSONObject("read") ?: return emptyMap()
+            r.keys().asSequence().associateWith { k ->
                 val a = r.getJSONArray(k)
-                read[k] = (0 until a.length()).map { a.getString(it) }.toMutableSet()
+                (0 until a.length()).map { a.getString(it) }.toSet()
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    // ---- packet header (meta.json) ----
+
+    private fun saveMeta(p: Packet) {
+        // Keep areas the old header had that the new packet doesn't list, so their stored mail keeps its name.
+        val old = loadMeta()?.areas.orEmpty()
+        val areas = p.areas.map { it.copy(messages = emptyList()) } +
+            old.filter { o -> p.areas.none { it.number == o.number } }
+        val o = JSONObject()
+            .put("format", p.format.name).put("packetId", p.packetId).put("bbsName", p.bbsName)
+            .put("sysop", p.sysop).put("userName", p.userName).put("aliasName", p.aliasName)
+            .put("maxFromTo", p.maxFromTo).put("maxSubject", p.maxSubject).put("usesUpl", p.usesUpl).put("door", p.door)
+            .put("areas", JSONArray(areas.map { a ->
+                JSONObject().put("number", a.number).put("tag", a.tag).put("title", a.title)
+                    .put("flags", JSONArray(a.flags.map { it.name }))
+            }))
+            .put("bulletins", JSONArray(p.bulletins.map { JSONObject().put("name", it.name).put("text", it.text) }))
+        val tmp = File(root, "meta.json.tmp")
+        tmp.writeText(o.toString())
+        tmp.renameTo(metaFile)
+    }
+
+    private fun loadMeta(): Packet? {
+        if (!metaFile.exists()) return null
+        val o = JSONObject(metaFile.readText())
+        fun arr(k: String) = o.optJSONArray(k) ?: JSONArray()
+        val areas = arr("areas").let { a ->
+            (0 until a.length()).map { i ->
+                val x = a.getJSONObject(i)
+                val f = x.optJSONArray("flags") ?: JSONArray()
+                Area(x.getString("number"), x.optString("tag"), x.optString("title"),
+                    (0 until f.length()).mapNotNull { runCatching { AreaFlag.valueOf(f.getString(it)) }.getOrNull() }.toSet(),
+                    emptyList())
             }
         }
-        val done = o.optJSONArray("allRead")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-        return State(o.optString("current").ifEmpty { null }, read, done.toMutableSet())
-    }
-
-    @Synchronized
-    fun saveState(s: State) {
-        val r = JSONObject()
-        s.read.forEach { (k, v) -> r.put(k, JSONArray(v.toList())) }
-        stateFile.writeText(JSONObject().put("current", s.current ?: "").put("read", r)
-            .put("allRead", JSONArray(s.allRead.toList())).toString())
-    }
-
-    /** Keys of carried-over messages ("packet|area:index") are stored under their own packet. */
-    @Synchronized
-    fun setRead(packetName: String, keys: Collection<String>, read: Boolean) {
-        val s = state()
-        for ((pkt, ks) in keys.groupBy({ if ('|' in it) it.substringBefore('|') else packetName }, { it.substringAfter('|') })) {
-            val set = s.read.getOrPut(pkt) { mutableSetOf() }
-            if (read) set.addAll(ks) else { set.removeAll(ks.toSet()); s.allRead -= pkt }
+        val bulletins = arr("bulletins").let { a ->
+            (0 until a.length()).map { a.getJSONObject(it).let { b -> Bulletin(b.optString("name"), b.optString("text")) } }
         }
-        saveState(s)
+        return Packet(
+            format = PacketFormat.valueOf(o.getString("format")), packetId = o.optString("packetId"),
+            bbsName = o.optString("bbsName"), sysop = o.optString("sysop"), userName = o.optString("userName"),
+            aliasName = o.optString("aliasName"), areas = areas, bulletins = bulletins,
+            maxFromTo = o.optInt("maxFromTo", 25), maxSubject = o.optInt("maxSubject", 25),
+            usesUpl = o.optBoolean("usesUpl", true), door = o.optString("door"),
+        )
+    }
+
+    companion object {
+        // One open database per BBS for the whole app (app, sync worker and Tasker share it).
+        private val dbs = java.util.concurrent.ConcurrentHashMap<String, MessageDb>()
+        private fun dbFor(context: Context, id: String, dir: File) =
+            dbs.getOrPut(dir.absolutePath) { MessageDb(context.applicationContext, dir) }
+        /** Tests: forget open databases between runs. */
+        internal fun closeAll() { dbs.values.forEach { it.close() }; dbs.clear() }
     }
 
     // ---- outbox ----
@@ -212,5 +260,5 @@ class Mailbox(context: Context, val profileId: String) {
     fun nodelistAgeMillis(): Long =
         if (nodelistFile.exists()) System.currentTimeMillis() - nodelistFile.lastModified() else Long.MAX_VALUE
 
-    fun deleteAll() = root.deleteRecursively()
+    fun deleteAll() { dbs.remove(root.absolutePath)?.close(); root.deleteRecursively() }
 }

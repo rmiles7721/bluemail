@@ -34,7 +34,7 @@ import io.github.rmiles7721.bluemail.nodelist.NodelistParser
 import io.github.rmiles7721.bluemail.nodelist.NodelistStore
 import java.io.File
 
-/** Opening messages after a sync that carried unread mail over from an older packet. */
+/** Opening messages from two packets that are both stored in the database. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
@@ -66,7 +66,8 @@ class MergeReaderTest {
         old.setLastModified(System.currentTimeMillis() - 3_600_000)
         val newer = File(old.parentFile, "20991231-000000-SHADOW9.QWK")
         newer.writeBytes(qwk(Triple(11, "Newer one", "Body of the newer message")))
-        box.open(newer.name)
+        box.import(old)
+        box.import(newer)
     }
 
     private fun openGeneral() {
