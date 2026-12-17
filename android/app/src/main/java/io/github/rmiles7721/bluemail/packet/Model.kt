@@ -9,7 +9,7 @@ enum class PacketFormat(val label: String, val replyExtension: String) {
 
 enum class AreaFlag { SUBSCRIBED, NETMAIL, INTERNET, READ_ONLY, ALIAS, FORCED }
 
-class Area(
+data class Area(
     /** Conference number (QWK) or area number (Blue Wave), as text. */
     val number: String,
     /** Echo tag / short name. */
@@ -24,7 +24,7 @@ class Area(
     val displayName get() = title.ifBlank { tag.ifBlank { "Area $number" } }
 }
 
-class Message(
+data class Message(
     val areaNumber: String,
     /** Position in the area, 0-based; stable for a given packet. */
     val index: Int,
@@ -43,13 +43,15 @@ class Message(
     val body: String,
     /** Netmail: the recipient's address, where the packet gives one. */
     val toAddress: String? = null,
+    /** Set when the message was carried over unread from an older packet (that packet's file name). */
+    val source: String? = null,
 ) {
-    val key get() = "$areaNumber:$index"
+    val key get() = if (source == null) "$areaNumber:$index" else "$source|$areaNumber:$index"
 }
 
 class Bulletin(val name: String, val text: String)
 
-class Packet(
+data class Packet(
     val format: PacketFormat,
     /** BBSID (QWK) / packet id (Blue Wave): base name of the reply packet. */
     val packetId: String,

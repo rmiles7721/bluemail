@@ -106,8 +106,9 @@ object SyncEngine {
                     }
                     val packet = box.open(stored)!!.second // also makes it the open packet
                     newPacket = stored
-                    newMessages = packet.areas.sumOf { it.messages.size }
-                    personal = packet.areas.sumOf { a -> a.messages.count { it.isPersonal } }
+                    // Count only this download, not unread mail carried over from older packets.
+                    newMessages = packet.areas.sumOf { a -> a.messages.count { it.source == null } }
+                    personal = packet.areas.sumOf { a -> a.messages.count { it.isPersonal && it.source == null } }
                     parts += "Got $name: ${plural(newMessages, "message", "messages")}" +
                         if (personal > 0) " ($personal to you)" else ""
                 } catch (e: NoNewMailException) {

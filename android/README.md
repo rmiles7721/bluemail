@@ -8,7 +8,7 @@ The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, whic
   The reply files are `.REP` for QWK and `.NEW` (containing a `.UPL`, plus a `.UPI` for older doors) for Blue Wave.
 - **Transfer:** FTP, FTPS (explicit), or implicit TLS. The port is configurable, and you can choose passive or active mode and a remote folder.
   A sync first uploads waiting replies and then downloads the new packet. The packet name can use wildcards (`*.qwk`), or be an exact name for BBSes that build the packet on request and don't list it.
-- **Offline-first:** downloaded packets are kept on the device. You can switch between packets, and read state is saved for each packet.
+- **Offline-first:** downloaded packets are kept on the device, and read state is saved for each packet. The newest packet also shows every message still unread from older packets, so a new sync never hides mail you haven't read. Any older packet can still be opened on its own from the packet list.
   Replies wait in the Outbox until the next sync. Passwords are encrypted with an Android Keystore key.
 - **UI:** Material 3 Expressive, with:
   - Dynamic color and the expressive motion scheme

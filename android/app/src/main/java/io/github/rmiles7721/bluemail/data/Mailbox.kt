@@ -2,9 +2,11 @@ package io.github.rmiles7721.bluemail.data
 
 import android.content.Context
 import io.github.rmiles7721.bluemail.packet.Archive
+import io.github.rmiles7721.bluemail.packet.Area
+import io.github.rmiles7721.bluemail.packet.Message
+import io.github.rmiles7721.bluemail.packet.PacketLoader
 import io.github.rmiles7721.bluemail.packet.OutgoingReply
 import io.github.rmiles7721.bluemail.packet.Packet
-import io.github.rmiles7721.bluemail.packet.PacketLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -44,26 +46,70 @@ class Mailbox(context: Context, val profileId: String) {
         File(packetsDir, name).delete()
         val st = state()
         st.read.remove(name)
+        st.allRead -= name
         if (st.current == name) st.current = null
         saveState(st)
     }
 
-    /** Unpack and parse [name] (or the current/newest packet). */
+    /**
+     * Unpack and parse [name] (or the current/newest packet). The newest packet also
+     * carries every still-unread message from older packets, so a new sync never hides
+     * mail that hasn't been read; those messages keep their read state in their own packet.
+     * An older packet opened from the packet list is shown on its own.
+     */
     fun open(name: String? = null): Pair<String, Packet>? {
         val st = state()
-        val target = name ?: st.current ?: packets().firstOrNull()?.name ?: return null
+        val all = packets()
+        val target = name ?: st.current ?: all.firstOrNull()?.name ?: return null
         val file = File(packetsDir, target)
         if (!file.exists()) return null
         currentDir.deleteRecursively()
         file.inputStream().use { Archive.unzip(it, currentDir) }
-        val packet = PacketLoader.load(currentDir)
-        if (st.current != target) { st.current = target; saveState(st) }
+        var packet = PacketLoader.load(currentDir)
+        if (target == all.firstOrNull()?.name) packet = withOlderUnread(packet, all.drop(1), st)
+        if (st.current != target) st.current = target
+        saveState(st)
         return target to packet
     }
 
+    private fun withOlderUnread(newest: Packet, older: List<File>, st: State): Packet {
+        val carried = LinkedHashMap<String, MutableList<Message>>() // area number -> messages, oldest first
+        val extraAreas = LinkedHashMap<String, Area>()
+        val known = newest.areas.associateBy { it.number }
+        val seen = HashSet<String>() // area:number, so a message in two packets shows once
+        newest.areas.forEach { a -> a.messages.forEach { if (it.number > 0) seen += "${a.number}:${it.number}" } }
+        val tmp = File(root, "older")
+        for (f in older) { // newest first, so duplicates keep the most recent copy
+            if (f.name in st.allRead) continue
+            val p = runCatching {
+                tmp.deleteRecursively()
+                f.inputStream().use { Archive.unzip(it, tmp) }
+                PacketLoader.load(tmp)
+            }.getOrNull() ?: continue
+            val read = st.read[f.name].orEmpty()
+            var unread = 0
+            for (a in p.areas) for (m in a.messages) {
+                if (m.key in read) continue
+                unread++
+                if (m.number > 0 && !seen.add("${a.number}:${m.number}")) continue
+                carried.getOrPut(a.number) { mutableListOf() }.add(0, m.copy(source = f.name))
+                if (a.number !in known && a.number !in extraAreas) extraAreas[a.number] = a.copy(messages = emptyList())
+            }
+            if (unread == 0) st.allRead += f.name
+        }
+        tmp.deleteRecursively()
+        if (carried.isEmpty()) return newest
+        val areas = newest.areas.map { a -> carried[a.number]?.let { a.copy(messages = sortOlderFirst(it) + a.messages) } ?: a } +
+            extraAreas.values.map { a -> a.copy(messages = sortOlderFirst(carried.getValue(a.number))) }
+        return newest.copy(areas = areas)
+    }
+
+    private fun sortOlderFirst(list: List<Message>) = list.sortedWith(compareBy({ it.epochMillis ?: 0L }, { it.number }))
+
     // ---- read state ----
 
-    class State(var current: String?, val read: MutableMap<String, MutableSet<String>>)
+    /** [allRead]: older packets with nothing unread left, so they needn't be opened again. */
+    class State(var current: String?, val read: MutableMap<String, MutableSet<String>>, val allRead: MutableSet<String> = mutableSetOf())
 
     @Synchronized
     fun state(): State {
@@ -76,20 +122,26 @@ class Mailbox(context: Context, val profileId: String) {
                 read[k] = (0 until a.length()).map { a.getString(it) }.toMutableSet()
             }
         }
-        return State(o.optString("current").ifEmpty { null }, read)
+        val done = o.optJSONArray("allRead")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        return State(o.optString("current").ifEmpty { null }, read, done.toMutableSet())
     }
 
     @Synchronized
     fun saveState(s: State) {
         val r = JSONObject()
         s.read.forEach { (k, v) -> r.put(k, JSONArray(v.toList())) }
-        stateFile.writeText(JSONObject().put("current", s.current ?: "").put("read", r).toString())
+        stateFile.writeText(JSONObject().put("current", s.current ?: "").put("read", r)
+            .put("allRead", JSONArray(s.allRead.toList())).toString())
     }
 
+    /** Keys of carried-over messages ("packet|area:index") are stored under their own packet. */
+    @Synchronized
     fun setRead(packetName: String, keys: Collection<String>, read: Boolean) {
         val s = state()
-        val set = s.read.getOrPut(packetName) { mutableSetOf() }
-        if (read) set.addAll(keys) else set.removeAll(keys.toSet())
+        for ((pkt, ks) in keys.groupBy({ if ('|' in it) it.substringBefore('|') else packetName }, { it.substringAfter('|') })) {
+            val set = s.read.getOrPut(pkt) { mutableSetOf() }
+            if (read) set.addAll(ks) else { set.removeAll(ks.toSet()); s.allRead -= pkt }
+        }
         saveState(s)
     }
 
