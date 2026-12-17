@@ -18,6 +18,9 @@ The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, whic
   - Adaptive list-detail-extra layout (areas, messages, reader) for phones, foldables and tablets
   - Edge-to-edge drawing and predictive back
 
+- **ANSI:** messages and bulletins with ANSI codes are drawn on an 80-column terminal grid with colors, cursor movement and block art. Replies quote the text without the codes.
+- **Reader:** swipe left or right to move to the next or previous message.
+
 ## Build
 ```
 cd android
@@ -31,4 +34,4 @@ For the FTP end-to-end test, set `BLUEMAIL_FTP_PORT` and `BLUEMAIL_FTP_ROOT`; it
 - ARJ and LHA archives (only ZIP is supported)
 - Adding and dropping areas offline
 - Taglines
-- ANSI color in bulletins
+

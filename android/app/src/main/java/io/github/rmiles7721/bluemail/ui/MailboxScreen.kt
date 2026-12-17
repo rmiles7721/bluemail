@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +92,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,6 +111,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rmiles7721.bluemail.packet.Ansi
 import io.github.rmiles7721.bluemail.packet.Area
 import io.github.rmiles7721.bluemail.packet.BbsText
 import io.github.rmiles7721.bluemail.packet.Message
@@ -158,6 +162,8 @@ fun MailboxScreen(
     val key = navigator.currentDestination?.contentKey
     val listId: String? = key?.substringBefore('|')
     val extraKey: String? = key?.takeIf { it.contains('|') }
+    // The message actually on screen (changes as you swipe in the reader).
+    var viewingKey by remember(extraKey) { mutableStateOf(extraKey?.substringAfter('|')) }
 
     fun openList(id: String) = scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id) }
     fun openItem(list: String, item: String) =
@@ -276,7 +282,7 @@ fun MailboxScreen(
                                     MessageList(
                                         shown, state.read,
                                         showArea = if (listId == PERSONAL) packet else null,
-                                        selectedKey = extraKey?.substringAfter('|'),
+                                        selectedKey = viewingKey,
                                     ) { m -> openItem(listId, m.key) }
                                 }
                             }
@@ -302,23 +308,21 @@ fun MailboxScreen(
                                         else -> messagesFor(p, listId)
                                     }
                                     val pos = siblings.indexOfFirst { it.key == msg.key }
-                                    LaunchedEffect(msg.key) { vm.setRead(listOf(msg.key), true) }
-                                    Reader(
-                                        packet = p,
-                                        msg = msg,
-                                        showKludges = showKludges,
-                                        onToggleKludges = { showKludges = !showKludges },
-                                        hasPrev = pos > 0,
-                                        hasNext = pos in 0 until siblings.lastIndex,
-                                        onPrev = { openItem(listId ?: aNum, siblings[pos - 1].key) },
-                                        onNext = { openItem(listId ?: aNum, siblings[pos + 1].key) },
-                                        onMarkUnread = {
-                                            vm.setRead(listOf(msg.key), false)
-                                            scope.launch { navigator.navigateBack() }
-                                        },
-                                        onReply = { reply(msg, quote = true) },
-                                        onReplyNoQuote = { reply(msg, quote = false) },
-                                    )
+                                    key(extraKey, listId) {
+                                        Reader(
+                                            packet = p,
+                                            siblings = if (pos >= 0) siblings else listOf(msg),
+                                            startIndex = pos.coerceAtLeast(0),
+                                            showKludges = showKludges,
+                                            onToggleKludges = { showKludges = !showKludges },
+                                            onShown = { m -> viewingKey = m.key; vm.setRead(listOf(m.key), true) },
+                                            onMarkUnread = { m ->
+                                                vm.setRead(listOf(m.key), false)
+                                                scope.launch { navigator.navigateBack() }
+                                            },
+                                            onReply = { m, quote -> reply(m, quote) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -649,77 +653,92 @@ private fun BulletinList(packet: Packet, onOpen: (Int) -> Unit) {
 @Composable
 private fun Reader(
     packet: Packet,
-    msg: Message,
+    siblings: List<Message>,
+    startIndex: Int,
     showKludges: Boolean,
     onToggleKludges: () -> Unit,
-    hasPrev: Boolean,
-    hasNext: Boolean,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onMarkUnread: () -> Unit,
-    onReply: () -> Unit,
-    onReplyNoQuote: () -> Unit,
+    onShown: (Message) -> Unit,
+    onMarkUnread: (Message) -> Unit,
+    onReply: (Message, Boolean) -> Unit,
 ) {
-    val area = packet.area(msg.areaNumber)
-    val scroll = rememberScrollState()
-    LaunchedEffect(msg.key) { scroll.scrollTo(0) }
+    // Swipe left/right between messages of the list the message was opened from.
+    val pager = rememberPagerState(initialPage = startIndex.coerceAtLeast(0)) { siblings.size }
+    val scope = rememberCoroutineScope()
+    val current = siblings.getOrNull(pager.currentPage) ?: return
+    LaunchedEffect(pager.settledPage) { siblings.getOrNull(pager.settledPage)?.let(onShown) }
+    val area = packet.area(current.areaNumber)
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp).padding(bottom = 96.dp)) {
-            Text(msg.subject.ifBlank { "(no subject)" }, style = MaterialTheme.typography.headlineSmallEmphasized)
-            Spacer(Modifier.height(12.dp))
-            Card(shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = MaterialShapes.Clover4Leaf.toShape(), color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier.size(40.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(BbsText.initials(msg.from), style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer)
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(msg.from + (msg.netAddress?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall)
-                        Text("to ${msg.to}", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            listOfNotNull(msg.date, area?.displayName, "#${msg.number}".takeIf { msg.number > 0 },
-                                "re #${msg.replyTo}".takeIf { msg.replyTo > 0 }, "private".takeIf { msg.isPrivate })
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            SelectionContainer {
-                Text(
-                    styledBody(if (showKludges) msg.body.replace('\u0001', '@') else BbsText.stripKludges(msg.body),
-                        MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
+        HorizontalPager(
+            state = pager,
+            key = { siblings[it].key },
+            pageSpacing = 16.dp,
+            modifier = Modifier.fillMaxSize(),
+        ) { page -> MessagePage(packet, siblings[page], showKludges) }
 
         HorizontalFloatingToolbar(
             expanded = true,
             floatingActionButton = {
-                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onReply) {
+                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = { onReply(current, true) }) {
                     Icon(Icons.AutoMirrored.Filled.Reply, "Reply with quote")
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().offset(y = (-16).dp),
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
         ) {
-            IconButton(onClick = onPrev, enabled = hasPrev) { Icon(Icons.Outlined.ChevronLeft, "Previous") }
-            IconButton(onClick = onNext, enabled = hasNext) { Icon(Icons.Outlined.ChevronRight, "Next") }
-            IconButton(onClick = onReplyNoQuote, enabled = area?.canPost != false) {
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+                enabled = pager.currentPage > 0) { Icon(Icons.Outlined.ChevronLeft, "Previous") }
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                enabled = pager.currentPage < siblings.lastIndex) { Icon(Icons.Outlined.ChevronRight, "Next") }
+            IconButton(onClick = { onReply(current, false) }, enabled = area?.canPost != false) {
                 Icon(Icons.AutoMirrored.Outlined.Send, "Reply without quote")
             }
-            IconButton(onClick = onMarkUnread) { Icon(Icons.Outlined.MarkEmailUnread, "Mark unread") }
+            IconButton(onClick = { onMarkUnread(current) }) { Icon(Icons.Outlined.MarkEmailUnread, "Mark unread") }
             IconButton(onClick = onToggleKludges) {
                 Icon(if (showKludges) Icons.Outlined.Close else Icons.Outlined.Code, if (showKludges) "Hide kludges" else "Show kludges")
             }
+        }
+    }
+}
+
+@Composable
+private fun MessagePage(packet: Packet, msg: Message, showKludges: Boolean) {
+    val area = packet.area(msg.areaNumber)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 96.dp)) {
+        Text(msg.subject.ifBlank { "(no subject)" }, style = MaterialTheme.typography.headlineSmallEmphasized)
+        Spacer(Modifier.height(12.dp))
+        Card(shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = MaterialShapes.Clover4Leaf.toShape(), color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.size(40.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(BbsText.initials(msg.from), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(msg.from + (msg.netAddress?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall)
+                    Text("to ${msg.to}", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOfNotNull(msg.date, area?.displayName, "#${msg.number}".takeIf { msg.number > 0 },
+                            "re #${msg.replyTo}".takeIf { msg.replyTo > 0 }, "private".takeIf { msg.isPrivate })
+                            .joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val shown = if (showKludges) msg.body.replace('\u0001', '@') else BbsText.stripKludges(msg.body)
+        if (Ansi.hasAnsi(shown)) {
+            AnsiText(shown, Modifier.fillMaxWidth())
+        } else SelectionContainer {
+            Text(
+                styledBody(shown, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
@@ -741,13 +760,12 @@ private fun styledBody(body: String, quoteColor: androidx.compose.ui.graphics.Co
 
 @Composable
 private fun BulletinReader(name: String, text: String) {
-    SelectionContainer {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text(name, style = MaterialTheme.typography.headlineSmallEmphasized)
-            Spacer(Modifier.height(12.dp))
-            // Strip ANSI escape sequences; colour rendering is out of scope here.
-            Text(text.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), ""), fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Text(name, style = MaterialTheme.typography.headlineSmallEmphasized)
+        Spacer(Modifier.height(12.dp))
+        if (Ansi.hasAnsi(text)) AnsiText(text, Modifier.fillMaxWidth())
+        else SelectionContainer {
+            Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

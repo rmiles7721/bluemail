@@ -125,7 +125,7 @@ object BbsText {
     fun quote(from: String, body: String, width: Int = 76): String {
         val ini = initials(from)
         val out = StringBuilder()
-        for (line in stripKludges(body).lines()) {
+        for (line in Ansi.strip(stripKludges(body)).lines()) {
             if (line.isBlank()) { out.append('\n'); continue }
             val quoted = Regex("^ ?[A-Za-z]{0,3}>").containsMatchIn(line)
             val prefix = if (quoted) " $ini>" else " $ini> "

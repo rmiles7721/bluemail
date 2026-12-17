@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.rmiles7721.bluemail.MainActivity
@@ -43,7 +46,8 @@ class ScreenshotTest {
             dat.write(ByteArray(128) { 32 })
             var n = 100
             fun msg(conf: Int, from: String, to: String, subj: String, body: String, priv: Boolean = false) {
-                val text = body.replace("\n", "\u00E3").toByteArray(Charsets.ISO_8859_1)
+                val text = io.github.rmiles7721.bluemail.packet.BbsText.encodeCp437(body)
+                    .map { if (it == '\n'.code.toByte()) 0xE3.toByte() else it }.toByteArray()
                 val chunks = (text.size + 127) / 128 + 1
                 val h = ByteArray(128) { 32 }
                 fun put(o: Int, s: String) = s.toByteArray(Charsets.ISO_8859_1).copyInto(h, o)
@@ -58,6 +62,17 @@ class ScreenshotTest {
             msg(1, "ALICE", "ALL", "ANSI art pack", "New art pack is in the file area.")
             msg(2, "CHUCK", "RAY MILES", "C64 power supply", "Did you ever get that brick replaced?", priv = true)
             msg(2, "DAVE", "ALL", "Amiga 500 recap", "Recapped the board this weekend.\nWorks great.")
+            val e = "\u001B["
+            val art = buildString {
+                append("${e}0;1;36m╔" + "═".repeat(40) + "╗${e}0m\n")
+                append("${e}1;36m║${e}0;44;1;33m   S H A D O W S C O P E   B B S        ${e}0;1;36m║${e}0m\n")
+                append("${e}1;36m╚" + "═".repeat(40) + "╝${e}0m\n")
+                append("${e}31m▄▄▄${e}32m▄▄▄${e}33m▄▄▄${e}34m▄▄▄${e}35m▄▄▄${e}36m▄▄▄${e}37m▄▄▄${e}0m\n")
+                append("${e}1;31m███${e}1;32m███${e}1;33m███${e}1;34m███${e}1;35m███${e}1;36m███${e}1;37m███${e}0m\n\n")
+                append("${e}0;37mNew ${e}1;37mANSI${e}0;37m art pack is up in the ${e}1;32mfile area${e}0;37m.\n")
+                append("${e}5C${e}1;35m-${e}0;35m- ${e}1;30msysop${e}0m")
+            }
+            msg(1, "ALICE", "ALL", "ANSI colour test", art)
             val files = listOf("CONTROL.DAT" to control.toByteArray(Charsets.ISO_8859_1), "MESSAGES.DAT" to dat.toByteArray(),
                 "NEWS" to "System news: QWK over FTP is live.".toByteArray())
             box.addPacket("SHADOW.QWK", Archive.zip(files))
@@ -79,6 +94,26 @@ class ScreenshotTest {
         compose.onAllNodesWithText("Re: Welcome").onFirst().performClick()
         compose.waitForIdle()
         shot("4-phone-reader")
+        // Swipe left -> next message in the list
+        compose.onRoot().performTouchInput { swipeLeft(startX = right * 0.9f, endX = left + right * 0.1f) }
+        compose.waitForIdle()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("New art pack is in the file area.").fetchSemanticsNodes().isNotEmpty() }
+        shot("4b-phone-reader-swiped-next")
+        compose.onRoot().performTouchInput { swipeRight(startX = left + right * 0.1f, endX = right * 0.9f) }
+        compose.waitForIdle()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Nice! Glad to see it running again.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun ansi() {
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Shadowscope").onFirst().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("General Chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("General Chat").onFirst().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("ANSI colour test").onFirst().performClick()
+        compose.waitForIdle()
+        shot("7-phone-ansi")
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-xhdpi")

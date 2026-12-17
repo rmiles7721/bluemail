@@ -1,0 +1,100 @@
+package io.github.rmiles7721.bluemail.ui
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import io.github.rmiles7721.bluemail.packet.Ansi
+
+/**
+ * ANSI text drawn on a fixed character grid, like a terminal: every column is exactly
+ * the same width whatever glyph the font has, so box lines and ANSI art stay aligned.
+ * 80 columns are fitted to the width (cells never narrower than [MIN_CELL_DP]; it
+ * scrolls sideways on very narrow screens). Cells are 1:2, like VGA text mode.
+ */
+@Composable
+fun AnsiText(text: String, modifier: Modifier = Modifier) {
+    val screen = remember(text) { Ansi.render(text) }
+    val plain = remember(text) { Ansi.strip(text) }
+    val density = LocalDensity.current
+    Surface(color = Color.Black, shape = MaterialTheme.shapes.medium, modifier = modifier) {
+        BoxWithConstraints(Modifier.padding(8.dp)) {
+            val cols = screen.width
+            val cellDp = maxOf(maxWidth / cols, MIN_CELL_DP.dp)
+            val cellW = with(density) { cellDp.toPx() }
+            val cellH = cellW * 2f
+            val paint = remember(cellW) {
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = Typeface.MONOSPACE
+                    textSize = 100f
+                    // Scale the font so a glyph is as wide as a cell...
+                    textSize = 100f * cellW / measureText("M")
+                    isAntiAlias = true
+                    // ...but never taller than the cell.
+                    if (fontSpacing > cellH) textSize *= cellH / fontSpacing
+                }
+            }
+            val baseline = (cellH - (paint.descent() - paint.ascent())) / 2f - paint.ascent()
+            Canvas(
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .width(cellDp * cols)
+                    .height(cellDp * 2 * screen.rows.size.coerceAtLeast(1))
+                    .semantics { contentDescription = plain },
+            ) {
+                val c = drawContext.canvas.nativeCanvas
+                val bgPaint = Paint()
+                screen.rows.forEachIndexed { y, row ->
+                    val top = y * cellH
+                    for (x in 0 until cols) {
+                        val cell = row[x] ?: continue
+                        val left = x * cellW
+                        val a = cell.attr
+                        if (a.effectiveBg != 0) {
+                            fill(c, bgPaint, Ansi.argb(a.effectiveBg), left, top, left + cellW, top + cellH)
+                        }
+                        val fg = Ansi.argb(a.effectiveFg)
+                        when (cell.ch) {
+                            ' ', '\u00A0' -> {}
+                            // Block elements: draw as exact rectangles so they tile seamlessly.
+                            '█' -> fill(c, bgPaint, fg, left, top, left + cellW, top + cellH)
+                            '▀' -> fill(c, bgPaint, fg, left, top, left + cellW, top + cellH / 2)
+                            '▄' -> fill(c, bgPaint, fg, left, top + cellH / 2, left + cellW, top + cellH)
+                            '▌' -> fill(c, bgPaint, fg, left, top, left + cellW / 2, top + cellH)
+                            '▐' -> fill(c, bgPaint, fg, left + cellW / 2, top, left + cellW, top + cellH)
+                            else -> {
+                                paint.color = fg
+                                paint.isFakeBoldText = a.bold
+                                c.drawText(cell.ch.toString(), left, top + baseline, paint)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val MIN_CELL_DP = 4.2f
+
+private fun fill(c: android.graphics.Canvas, p: Paint, color: Int, l: Float, t: Float, r: Float, b: Float) {
+    p.color = color
+    // Snap to whole pixels so neighbouring blocks tile without hairline seams.
+    c.drawRect(kotlin.math.floor(l), kotlin.math.floor(t), kotlin.math.ceil(r), kotlin.math.ceil(b), p)
+}
