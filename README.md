@@ -1,4 +1,28 @@
-Offshoot of the blueMail mail reader listed below, this is an Android client for offline mail use.
+# blueMail for Android
+
+An Android offline mail reader for BBS mail packets, based on the blueMail mail reader described below.
+It downloads your mail packet from your BBS over FTP, lets you read and reply offline, and sends your replies back on the next sync.
+
+**[Download the latest release](https://github.com/rmiles7721/bluemail/releases/latest)** · Android 10 or newer
+
+### Features
+- **Packet formats:** QWK, QWKE and Blue Wave, for reading and for replies (.REP / .NEW)
+- **FTP sync:** FTP, FTPS or implicit TLS on any port, with passive mode
+- **Auto-sync:** in the background every few minutes, hours or days, with a notification when new mail arrives
+- **Tasker plugin:** trigger a sync from Tasker and get back the number of new messages, messages to you and replies sent
+- **ANSI:** colour and art in messages and bulletins
+- **Reading:** Personal, Outbox and Bulletins views, search, and swiping between messages
+- **Design:** Material 3 Expressive with your wallpaper colours; works on phones, foldables and tablets
+- **Security:** passwords are stored encrypted on the device
+
+### For sysops
+Users need FTP access to your BBS, and your FTP server's **passive port (or range)** must be forwarded to the BBS as well as the login port.
+In Mystic, the passive port is the **Passive Port** setting in the FTP server configuration.
+
+The Android source is in the [`android/`](android/) folder; see its README for build instructions.
+It is a Kotlin rewrite that uses this project's packet drivers as its reference, and it is released under the same GNU GPL.
+
+---
 
 
 blueMail Offline Mail Reader
