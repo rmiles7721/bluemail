@@ -25,6 +25,8 @@ The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, whic
 - **Unsent replies:** leaving a BBS or exiting the app with replies in the Outbox asks whether to send them. Sending runs in the background.
 - **Tasker:** use the plugin action *blueMail Sync* (Plugin → blueMail). Choose Sync, Download or Send replies, for one BBS or all of them.
   Tasker waits until the sync finishes and gets `%bm_new`, `%bm_personal`, `%bm_sent` and `%bm_result`. It's built on joaoapps' Tasker Plugin Library.
+- **Netmail:** with Mystic's QWKE, netmail arrives with the sender's name and address (for example AREAFIX@705:1/1). Replies go back to that address, written as Name@zone:net/node in the To field the way Mystic expects. The BBS decides whether your real name or your handle goes in From. Other doors use blueMail's "@address" subject. Mystic only includes netmail bases in QWKE packets, so turn QWKE on for your account.
+- **Nodelists:** under Edit BBS → Nodelists, list the nodelists in the BBS's FTP file areas, one per line, as folder/file with wildcards (for example `FSX_NODE/FSXNET.Z*`). ZIPped or plain lists both work. They are fetched during a sync once a week, or right away with *Update nodelists now*. In a netmail reply, the search button next to the address finds a system by sysop, BBS name, place or address and fills in the name and address.
 
 ## Build
 ```

@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.rmiles7721.bluemail"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.4.0"
     }
 
     // Release signing is read from android/keystore.properties (not committed).

@@ -67,24 +67,48 @@ class FtpTransfer(private val profile: BbsProfile) : AutoCloseable {
     }
 
     /**
-     * Download the packet. A name with wildcards is matched (case-insensitively)
-     * against the folder listing; an exact name is fetched directly, which also
-     * works for packets a BBS builds on request and doesn't list.
+     * Download a file. [pattern] may start with a folder ("FSX_NODE/FSXNET.Z*"); the
+     * folder is entered just for this download. A name with wildcards is matched
+     * (case-insensitively) against the folder listing and the newest match wins; an
+     * exact name is fetched directly, which also works for packets a BBS builds on
+     * request and doesn't list.
      */
     fun download(pattern: String): Pair<String, ByteArray> {
         val p = pattern.trim().ifEmpty { "*.qwk" }
+        val folder = p.substringBeforeLast('/', "")
+        val filePattern = p.substringAfterLast('/')
+        if (folder.isEmpty()) return downloadHere(filePattern)
+        val home = ftp.printWorkingDirectory()
+        if (!ftp.changeWorkingDirectory(folder)) {
+            val dirs = list().take(15).joinToString()
+            throw FtpException("Folder '$folder' not found on the BBS" + if (dirs.isNotEmpty()) " (found: $dirs)" else "")
+        }
+        try {
+            return downloadHere(filePattern)
+        } finally {
+            if (home != null) ftp.changeWorkingDirectory(home)
+        }
+    }
+
+    private fun downloadHere(p: String): Pair<String, ByteArray> {
         val name = if (p.contains('*') || p.contains('?')) {
             val rx = Regex(
                 p.map { c -> when (c) { '*' -> ".*"; '?' -> "."; else -> Regex.escape(c.toString()) } }.joinToString(""),
                 RegexOption.IGNORE_CASE,
             )
-            val names = list().map { it.substringAfterLast('/') }
-            names.filter { rx.matches(it) }.maxOrNull()
-                ?: throw NoNewMailException(
-                    "No file matching $p on the server" +
-                        (if (names.isEmpty()) "." else " (found: ${names.take(8).joinToString()})") +
-                        " If the BBS builds the packet on request, enter its exact name, e.g. MYBBS.QWK."
-                )
+            // Prefer dates from a full listing (newest wins); fall back to plain names.
+            val files = runCatching { ftp.listFiles()?.filterNotNull().orEmpty() }.getOrDefault(emptyList())
+                .filter { it.isFile && rx.matches(it.name.substringAfterLast('/')) }
+            files.maxWithOrNull(compareBy({ it.timestamp?.timeInMillis ?: 0L }, { it.name }))?.name?.substringAfterLast('/')
+                ?: run {
+                    val names = list().map { it.substringAfterLast('/') }
+                    names.filter { rx.matches(it) }.maxOrNull()
+                        ?: throw NoNewMailException(
+                            "No file matching $p on the server" +
+                                (if (names.isEmpty()) "." else " (found: ${names.take(8).joinToString()})") +
+                                " If the BBS builds the packet on request, enter its exact name, e.g. MYBBS.QWK."
+                        )
+                }
         } else p
         val out = ByteArrayOutputStream()
         if (!ftp.retrieveFile(name, out)) {

@@ -55,6 +55,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Reload whatever is open when any sync finishes (in-app, auto-sync, Tasker).
         viewModelScope.launch {
             SyncEngine.finished.collect { r ->
+                nodeCache.remove(r.profileId)
                 if (r.profileId == _mailbox.value.profileId) reload(null)
                 refreshOutboxCounts()
             }
@@ -148,6 +149,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private class Snapshot(val opened: Pair<String, Packet>?, val read: Set<String>, val outbox: List<OutgoingReply>,
                            val packets: List<String>, val lastSync: String?)
+
+    /** Update nodelists now (from settings); returns the result line. */
+    suspend fun refreshNodelists(p: BbsProfile): String = withContext(Dispatchers.IO) {
+        SyncEngine.refreshNodelists(getApplication(), p).also { nodeCache.remove(p.id) }
+    }
+
+    fun nodelistStatus(profileId: String): String? = Mailbox(getApplication(), profileId).nodelistStatus
+
+    private val nodeCache = java.util.concurrent.ConcurrentHashMap<String, List<io.github.rmiles7721.bluemail.nodelist.Node>>()
+
+    /** Search this BBS's merged nodelist (loaded once, then cached). */
+    suspend fun searchNodes(profileId: String, query: String): List<io.github.rmiles7721.bluemail.nodelist.Node> =
+        withContext(Dispatchers.Default) {
+            val nodes = nodeCache.getOrPut(profileId) {
+                io.github.rmiles7721.bluemail.nodelist.NodelistStore.load(Mailbox(getApplication(), profileId).nodelistFile)
+            }
+            io.github.rmiles7721.bluemail.nodelist.NodelistSearch.search(nodes, query)
+        }
+
+    fun hasNodelist(profileId: String) = Mailbox(getApplication(), profileId).nodelistFile.exists()
 
     fun packetFile(name: String): java.io.File? = box?.packetFile(name)
 

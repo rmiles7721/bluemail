@@ -1,5 +1,11 @@
 package io.github.rmiles7721.bluemail.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,6 +84,7 @@ fun ComposeScreen(vm: AppViewModel, draft: Draft, onDone: () -> Unit) {
     var private by rememberSaveable { mutableStateOf(draft.isPrivate) }
     var address by rememberSaveable { mutableStateOf(draft.netAddress.orEmpty()) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    var lookup by remember { mutableStateOf(false) }
 
     val area = packet?.area(areaNum)
     val maxSubject = packet?.maxSubject ?: 25
@@ -88,7 +95,7 @@ fun ComposeScreen(vm: AppViewModel, draft: Draft, onDone: () -> Unit) {
     }
     val dirty = to != draft.to || subject != draft.subject || body != draft.body || private != draft.isPrivate
     val canSave = packet != null && area != null && to.isNotBlank() && body.isNotBlank() &&
-        (area.isNetmail.not() || area.isInternet.not() || address.isNotBlank())
+        (area.isNetmail.not() || address.isNotBlank())
 
     BackHandler(enabled = dirty) { confirmDiscard = true }
 
@@ -146,6 +153,9 @@ fun ComposeScreen(vm: AppViewModel, draft: Draft, onDone: () -> Unit) {
                 OutlinedTextField(
                     address, { address = it }, singleLine = true,
                     label = { Text(if (area.isInternet) "E-mail address" else "Fido address (zone:net/node)") },
+                    trailingIcon = if (area.isInternet) null else {
+                        { TipIconButton(Icons.Outlined.Search, "Find in nodelist", onClick = { lookup = true }) }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -162,6 +172,15 @@ fun ComposeScreen(vm: AppViewModel, draft: Draft, onDone: () -> Unit) {
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp),
             )
+        }
+    }
+
+    if (lookup) {
+        NodelistLookup(vm, draft.profileId, initial = to.takeIf { it != "All" }.orEmpty(),
+            onDismiss = { lookup = false }) { node ->
+            to = node.sysopName.take(maxTo)
+            address = node.address
+            lookup = false
         }
     }
 
@@ -190,6 +209,71 @@ private fun AreaPicker(areas: List<Pair<String, String>>, selected: String, onSe
         ) {
             areas.forEach { (num, name) ->
                 DropdownMenuItem(text = { Text(name) }, onClick = { onSelect(num); open = false })
+            }
+        }
+    }
+}
+
+/** Full-screen search of this BBS's nodelists; picking a system fills the To name and address. */
+@Composable
+private fun NodelistLookup(
+    vm: AppViewModel, profileId: String, initial: String,
+    onDismiss: () -> Unit, onPick: (io.github.rmiles7721.bluemail.nodelist.Node) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf(initial) }
+    var results by remember { mutableStateOf<List<io.github.rmiles7721.bluemail.nodelist.Node>>(emptyList()) }
+    val have = remember(profileId) { vm.hasNodelist(profileId) }
+    var searched by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(query) {
+        kotlinx.coroutines.delay(150)
+        results = vm.searchNodes(profileId, query)
+        searched = query
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.imePadding()) {
+                TopAppBar(
+                    title = { Text("Find in nodelist") },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") } },
+                )
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true,
+                    label = { Text("Sysop, BBS, place or address") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+                if (!have) {
+                    Text(
+                        "No nodelists downloaded for this BBS yet. Add them under Edit BBS → Nodelists, then tap Update nodelists now.",
+                        Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (searched == query && query.trim().length >= 2 && results.isEmpty()) {
+                    Text("No matches", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(results.size) { i ->
+                        val n = results[i]
+                        ListItem(
+                            headlineContent = { Text(n.sysopName) },
+                            supportingContent = {
+                                Text(listOf(n.systemName, n.locationName).filter { it.isNotBlank() }.joinToString(" · "))
+                            },
+                            trailingContent = {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(n.address, style = MaterialTheme.typography.labelLarge)
+                                    Text(listOf(n.network, n.kind).filter { it.isNotBlank() }.joinToString(" "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (n.kind.equals("Down", true) || n.kind.equals("Hold", true))
+                                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            modifier = Modifier.clickable { onPick(n) },
+                        )
+                    }
+                }
             }
         }
     }

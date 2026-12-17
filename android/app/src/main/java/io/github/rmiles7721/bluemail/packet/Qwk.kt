@@ -44,6 +44,12 @@ internal class QwkRecord(
     val bodyBytes: ByteArray,
 )
 
+/** "AREAFIX@705:1/1" -> ("AREAFIX", "705:1/1"); anything else -> (text, null). */
+internal fun splitFidoName(text: String): Pair<String, String?> {
+    val m = Regex("^(.*?)@(\\d+:\\d+/\\d+(?:\\.\\d+)?(?:@[\\w.]+)?)\\s*$").find(text.trim()) ?: return text to null
+    return m.groupValues[1].trim() to m.groupValues[2]
+}
+
 internal object QwkRecords {
     /** Parse all message records after the first (copyright / BBSID) record. */
     fun parse(data: ByteArray): List<QwkRecord> {
@@ -157,6 +163,10 @@ object QwkReader {
             }
         }
 
+        val door = dir.find("door.id")?.readBytes()?.let { BbsText.cp437(it) }?.lines()
+            ?.firstOrNull { it.trim().startsWith("DOOR", true) && it.contains('=') }
+            ?.substringAfter('=')?.trim().orEmpty()
+
         val data = dir.find("messages.dat")?.readBytes() ?: throw PacketException("MESSAGES.DAT missing")
         val records = QwkRecords.parse(data)
         val byConf = LinkedHashMap<Int, MutableList<Message>>()
@@ -169,6 +179,7 @@ object QwkReader {
             var from = r.from
             var subject = r.subject
             var address: String? = null
+            var toAddress: String? = null
             if (qwke) {
                 val (k, rest) = QwkRecords.splitKludges(body)
                 if (k.isNotEmpty()) {
@@ -179,9 +190,14 @@ object QwkReader {
                 }
             }
             if (AreaFlag.NETMAIL in areaFlags) {
+                // Mystic QWKE: "Name@zone:net/node" in From and To
+                val (fName, fAddr) = splitFidoName(from)
+                val (tName, tAddr) = splitFidoName(to)
+                if (fAddr != null) { from = fName; address = fAddr }
+                if (tAddr != null) { to = tName; toAddress = tAddr }
                 if (AreaFlag.INTERNET in areaFlags) {
                     address = to // QWKE puts the e-mail address in the To kludge
-                } else if (subject.startsWith("@")) {
+                } else if (address == null && subject.startsWith("@")) {
                     address = subject.substring(1).substringBefore(' ')
                 }
             }
@@ -200,6 +216,7 @@ object QwkReader {
                 isPersonal = to.equals(userName, true) || (alias.isNotEmpty() && to.equals(alias, true)),
                 netAddress = address,
                 body = body,
+                toAddress = toAddress,
             )
         }
 
@@ -224,6 +241,7 @@ object QwkReader {
             bulletins = bulletins,
             maxFromTo = if (qwke) QwkLayout.QWKE_FROMTO else QwkLayout.FIELD,
             maxSubject = if (qwke) QwkLayout.QWKE_SUBJECT else QwkLayout.FIELD,
+            door = door,
         )
     }
 }
@@ -232,23 +250,28 @@ object QwkReplyWriter {
     /** Build the zipped <BBSID>.REP containing <BBSID>.MSG. */
     fun write(packet: Packet, replies: List<OutgoingReply>): ByteArray {
         val id = packet.packetId.uppercase()
-        val msg = msgFile(id, packet.format == PacketFormat.QWKE, replies)
+        val msg = msgFile(id, packet.format == PacketFormat.QWKE, replies, packet.mysticNetmail)
         return Archive.zip(listOf("$id.MSG" to msg))
     }
 
-    fun msgFile(bbsId: String, qwke: Boolean, replies: List<OutgoingReply>): ByteArray {
+    fun msgFile(bbsId: String, qwke: Boolean, replies: List<OutgoingReply>, mysticNetmail: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(pad(bbsId, QwkLayout.REC))
-        for (r in replies) writeOne(out, qwke, r)
+        for (r in replies) writeOne(out, qwke, r, mysticNetmail)
         return out.toByteArray()
     }
 
-    private fun writeOne(out: ByteArrayOutputStream, qwke: Boolean, r: OutgoingReply) {
+    private fun writeOne(out: ByteArrayOutputStream, qwke: Boolean, r: OutgoingReply, mysticNetmail: Boolean) {
         var to = r.to
         var subject = r.subject
         val from = r.from
         val kludge = StringBuilder()
-        val fido = r.netmail && !r.internet && !r.netAddress.isNullOrBlank()
+        var fido = r.netmail && !r.internet && !r.netAddress.isNullOrBlank()
+        if (fido && mysticNetmail) {
+            // Mystic routes netmail from "Name@zone:net/node" in the To field.
+            to = "${r.to.trim()}@${r.netAddress!!.trim()}"
+            fido = false
+        }
         val email = r.netmail && r.internet && !r.netAddress.isNullOrBlank()
         if (qwke) {
             if (email) to = r.netAddress!!.take(QwkLayout.QWKE_FROMTO)

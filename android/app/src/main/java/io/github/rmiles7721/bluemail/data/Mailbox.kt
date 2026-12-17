@@ -151,5 +151,14 @@ class Mailbox(context: Context, val profileId: String) {
         get() = lastSyncFile.takeIf { it.exists() }?.readText()
         set(v) { if (v == null) lastSyncFile.delete() else lastSyncFile.writeText(v) }
 
+    /** Merged nodelist index and a one-line status of the last nodelist update. */
+    val nodelistFile get() = File(root, "nodelist.tsv")
+    private val nodelistStatusFile = File(root, "nodelist-status.txt")
+    var nodelistStatus: String?
+        get() = nodelistStatusFile.takeIf { it.exists() }?.readText()
+        set(v) { if (v == null) nodelistStatusFile.delete() else nodelistStatusFile.writeText(v) }
+    fun nodelistAgeMillis(): Long =
+        if (nodelistFile.exists()) System.currentTimeMillis() - nodelistFile.lastModified() else Long.MAX_VALUE
+
     fun deleteAll() = root.deleteRecursively()
 }

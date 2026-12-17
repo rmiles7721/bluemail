@@ -1,5 +1,6 @@
 package io.github.rmiles7721.bluemail.ui
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +83,9 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
     var unit by rememberSaveable { mutableStateOf(initUnit) }
     var notify by rememberSaveable { mutableStateOf(original.notifyNewMail) }
     var saveFolder by rememberSaveable { mutableStateOf(original.saveFolderUri) }
+    var nodelists by rememberSaveable { mutableStateOf(original.nodelists) }
+    var nodelistStatus by remember { mutableStateOf(id?.let(vm::nodelistStatus)) }
+    var updatingNodelists by remember { mutableStateOf(false) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val ctx = LocalContext.current
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -112,7 +116,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
         username = user.trim(), password = pass, security = security, passive = passive,
         remoteDir = dir.trim(), downloadName = download.trim().ifEmpty { "*.qwk" }, uploadName = upload.trim(),
         autoSync = autoSync, autoSyncMinutes = if (intervalMinutes >= 15) intervalMinutes else original.autoSyncMinutes,
-        notifyNewMail = notify, saveFolderUri = saveFolder,
+        notifyNewMail = notify, saveFolderUri = saveFolder, nodelists = nodelists.trim(),
     )
 
     Scaffold(
@@ -194,6 +198,38 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                         Text(if (saveFolder.isBlank()) "Choose folder" else "Change folder")
                     }
                     if (saveFolder.isNotBlank()) TextButton(onClick = { saveFolder = "" }) { Text("Turn off") }
+                }
+            }
+            Section("Nodelists") {
+                OutlinedTextField(
+                    nodelists, { nodelists = it },
+                    label = { Text("Nodelists on the BBS (FTP)") },
+                    placeholder = { Text("FSX_NODE/FSXNET.Z*") },
+                    supportingText = {
+                        Text("One per line: folder/file. Wildcards allowed, so the weekly day number can change (NODELIST.Z*). " +
+                            "ZIPped or plain nodelists both work. Fetched on a sync once a week, for looking up netmail addresses.")
+                    },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                nodelistStatus?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        enabled = valid && nodelists.isNotBlank() && !updatingNodelists,
+                        onClick = {
+                            val p = current()
+                            vm.saveProfile(p)
+                            updatingNodelists = true
+                            scope.launch {
+                                vm.refreshNodelists(p)
+                                nodelistStatus = vm.nodelistStatus(p.id)
+                                updatingNodelists = false
+                            }
+                        },
+                    ) { Text("Update nodelists now") }
+                    if (updatingNodelists) LoadingIndicator(Modifier.size(32.dp))
                 }
             }
             Section("Auto-sync") {

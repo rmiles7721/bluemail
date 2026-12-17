@@ -770,7 +770,7 @@ private fun MessagePage(packet: Packet, msg: Message, showKludges: Boolean) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(msg.from + (msg.netAddress?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall)
-                    Text("to ${msg.to}", style = MaterialTheme.typography.bodyMedium)
+                    Text("to ${msg.to}" + (msg.toAddress?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         listOfNotNull(msg.date, area?.displayName, "#${msg.number}".takeIf { msg.number > 0 },
                             "re #${msg.replyTo}".takeIf { msg.replyTo > 0 }, "private".takeIf { msg.isPrivate })

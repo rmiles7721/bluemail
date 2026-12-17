@@ -41,6 +41,8 @@ class Message(
     /** Fido or Internet address of the sender/recipient where the packet carries one. */
     val netAddress: String?,
     val body: String,
+    /** Netmail: the recipient's address, where the packet gives one. */
+    val toAddress: String? = null,
 ) {
     val key get() = "$areaNumber:$index"
 }
@@ -61,7 +63,11 @@ class Packet(
     val maxSubject: Int,
     /** Blue Wave: door accepts .UPL; false means also write .UPI. */
     val usesUpl: Boolean = true,
+    /** QWK DOOR.ID "DOOR =" line, e.g. "Mystic BBS". */
+    val door: String = "",
 ) {
+    /** Mystic's QWKE netmail puts "Name@zone:net/node" in To/From instead of an "@address" subject. */
+    val mysticNetmail get() = door.startsWith("Mystic", ignoreCase = true)
     val replyFileName get() = "$packetId.${format.replyExtension}".uppercase()
     fun area(number: String) = areas.firstOrNull { it.number == number }
 }

@@ -113,9 +113,54 @@ object SyncEngine {
                 } catch (e: NoNewMailException) {
                     parts += "No new mail"
                 }
+                // Nodelists change weekly; refresh them on a sync when they're over 6 days old.
+                if (profile.nodelists.isNotBlank() && box.nodelistAgeMillis() > NODELIST_MAX_AGE) {
+                    step("Updating nodelists…")
+                    parts += updateNodelists(box, profile, ftp)
+                }
             }
         }
         return SyncResult(profile.id, true, sent, newPacket, newMessages, personal, parts.joinToString(" · "))
+    }
+
+    private const val NODELIST_MAX_AGE = 6L * 24 * 3600 * 1000
+
+    /** Fetch every configured nodelist, merge them and store the index. Returns a short summary. */
+    internal fun updateNodelists(box: Mailbox, profile: BbsProfile, ftp: FtpTransfer): String {
+        val all = ArrayList<io.github.rmiles7721.bluemail.nodelist.Node>()
+        val problems = mutableListOf<String>()
+        var lists = 0
+        for (line in profile.nodelists.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }) {
+            try {
+                val (name, bytes) = ftp.download(line)
+                val nodes = io.github.rmiles7721.bluemail.nodelist.NodelistParser.parseFile(
+                    bytes, io.github.rmiles7721.bluemail.nodelist.NodelistParser.networkName(name))
+                if (nodes.isEmpty()) problems += "$name: no nodes found" else { all += nodes; lists++ }
+            } catch (e: Exception) {
+                problems += "$line: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+        // Keep the old index if nothing could be fetched.
+        if (all.isNotEmpty()) io.github.rmiles7721.bluemail.nodelist.NodelistStore.save(box.nodelistFile, all)
+        val stamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())
+        val summary = if (all.isNotEmpty()) "Nodelists: ${all.size} systems from ${plural(lists, "list", "lists")}"
+        else "Nodelists not updated"
+        box.nodelistStatus = "$stamp · $summary" + if (problems.isNotEmpty()) "\n" + problems.joinToString("\n") else ""
+        return summary + if (problems.isNotEmpty()) " (${plural(problems.size, "problem", "problems")})" else ""
+    }
+
+    /** "Update now" from settings: its own connection, nodelists only. */
+    suspend fun refreshNodelists(context: Context, profile: BbsProfile): String {
+        val app = context.applicationContext
+        val lock = locks.getOrPut(profile.id) { Mutex() }
+        return lock.withLock {
+            runCatching {
+                FtpTransfer(profile).use { ftp ->
+                    ftp.connect()
+                    updateNodelists(Mailbox(app, profile.id), profile, ftp)
+                }
+            }.getOrElse { e -> "Nodelists not updated: ${e.message ?: e.javaClass.simpleName}" }
+        }
     }
 
     private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
