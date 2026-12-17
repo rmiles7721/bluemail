@@ -232,10 +232,10 @@ fun MailboxScreen(
             AppBarWithSearch(
                 state = searchState,
                 inputField = inputField,
-                navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { TipIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", leave) },
                 actions = {
                     PacketMenu(state.packets, state.packetName, vm::switchPacket, vm::deletePacket)
-                    IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "BBS settings") }
+                    TipIconButton(Icons.Outlined.Edit, "BBS settings", onEditProfile)
                 },
             )
             ExpandedFullScreenSearchBar(state = searchState, inputField = inputField) {
@@ -545,7 +545,7 @@ private fun SyncControls(syncStep: String?, onSync: (SyncMode) -> Unit, onImport
 private fun PacketMenu(packets: List<String>, current: String?, onSwitch: (String) -> Unit, onDelete: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, enabled = packets.isNotEmpty()) { Icon(Icons.Outlined.Inventory2, "Packets") }
+        TipIconButton(Icons.Outlined.Inventory2, "Downloaded packets", { open = true }, enabled = packets.isNotEmpty())
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
             packets.forEach { name ->
                 DropdownMenuItem(
@@ -575,8 +575,8 @@ private fun AreaHeader(
                 Text(title, style = MaterialTheme.typography.titleLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$count messages", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onMarkAllRead) { Icon(Icons.Outlined.DoneAll, "Mark all read") }
-            if (onNew != null) IconButton(onClick = onNew) { Icon(Icons.AutoMirrored.Outlined.Send, "New message") }
+            TipIconButton(Icons.Outlined.DoneAll, "Mark all read", onMarkAllRead)
+            if (onNew != null) TipIconButton(Icons.AutoMirrored.Outlined.Send, "New message", onNew)
         }
         Spacer(Modifier.height(8.dp))
         // Connected button group as a filter
@@ -717,24 +717,27 @@ private fun Reader(
         HorizontalFloatingToolbar(
             expanded = true,
             floatingActionButton = {
-                FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = { onReply(current, true) }) {
-                    Icon(Icons.AutoMirrored.Filled.Reply, "Reply with quote")
+                WithTooltip("Reply with quote") {
+                    FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = { onReply(current, true) }) {
+                        Icon(Icons.AutoMirrored.Filled.Reply, "Reply with quote")
+                    }
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().offset(y = (-16).dp),
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
         ) {
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                enabled = pager.currentPage > 0) { Icon(Icons.Outlined.ChevronLeft, "Previous") }
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                enabled = pager.currentPage < siblings.lastIndex) { Icon(Icons.Outlined.ChevronRight, "Next") }
-            IconButton(onClick = { onReply(current, false) }, enabled = area?.canPost != false) {
-                Icon(Icons.AutoMirrored.Outlined.Send, "Reply without quote")
-            }
-            IconButton(onClick = { onMarkUnread(current) }) { Icon(Icons.Outlined.MarkEmailUnread, "Mark unread") }
-            IconButton(onClick = onToggleKludges) {
-                Icon(if (showKludges) Icons.Outlined.Close else Icons.Outlined.Code, if (showKludges) "Hide kludges" else "Show kludges")
-            }
+            TipIconButton(Icons.Outlined.ChevronLeft, "Previous message",
+                { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = pager.currentPage > 0)
+            TipIconButton(Icons.Outlined.ChevronRight, "Next message",
+                { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = pager.currentPage < siblings.lastIndex)
+            TipIconButton(Icons.AutoMirrored.Outlined.Send, "Reply without quote", { onReply(current, false) },
+                enabled = area?.canPost != false)
+            TipIconButton(Icons.Outlined.MarkEmailUnread, "Mark unread", { onMarkUnread(current) })
+            TipIconButton(
+                if (showKludges) Icons.Outlined.Close else Icons.Outlined.Code,
+                if (showKludges) "Hide kludge lines" else "Show kludge lines (MSGID, SEEN-BY…)",
+                onToggleKludges,
+            )
         }
     }
 }

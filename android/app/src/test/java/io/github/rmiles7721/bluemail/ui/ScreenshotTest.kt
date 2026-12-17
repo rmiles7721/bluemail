@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -107,6 +108,10 @@ class ScreenshotTest {
         compose.onRoot().performTouchInput { swipeRight(startX = left + right * 0.1f, endX = right * 0.9f) }
         compose.waitForIdle()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Nice! Glad to see it running again.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // Long-press shows the button's label
+        compose.onNodeWithContentDescription("Mark unread").performTouchInput { longClick() }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Mark unread").fetchSemanticsNodes().isNotEmpty() }
+        shot("4c-phone-tooltip")
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
