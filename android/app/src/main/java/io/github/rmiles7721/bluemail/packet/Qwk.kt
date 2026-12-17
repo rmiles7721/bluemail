@@ -128,13 +128,19 @@ object QwkReader {
         // Conference list
         data class Conf(val number: Int, val name: String)
         val confs = LinkedHashMap<Int, Conf>()
+        // The count line isn't trusted: Mystic can list more conferences than it says
+        // (seen: "162" followed by 179 entries). Read the stated number, then keep going
+        // while the next line is still a conference number; the bulletin file names follow.
         val count = (line(10).trim().toIntOrNull() ?: -1) + 1
         var i = 11
-        repeat(count.coerceAtLeast(0)) {
+        var n = 0
+        while (i < lines.size) {
             val num = line(i).trim().toIntOrNull()
+            if (n >= count && num == null) break
             val name = line(i + 1).trim()
             if (num != null) confs[num] = Conf(num, name)
             i += 2
+            n++
         }
         val bulletinNames = listOf(line(i), line(i + 1), line(i + 2)).map { it.trim() }.filter { it.isNotEmpty() }
 

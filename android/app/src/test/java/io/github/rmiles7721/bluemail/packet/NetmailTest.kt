@@ -148,3 +148,29 @@ class NetmailTest {
         assertTrue(NodelistSearch.search(all, "1:3634/12").any { it.address == "1:3634/12" })
     }
 }
+
+class ControlCountTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun readsConferencesPastTheStatedCount() {
+        val dir = tmp.newFolder()
+        // Count line says 2 conferences (value 1), but 4 are listed, like Mystic's 162 vs 179.
+        File(dir, "CONTROL.DAT").writeText(listOf("BBS", "", "", "Sysop", "0,SHADOW9", "", "RAY", "", "0", "0", "1",
+            "0", "Local", "1", "General", "178", "League 705 Scores", "189", "Zone 1 Coordinator Contact Conference",
+            "WELCOME", "NEWS", "GOODBYE").joinToString("\r\n"))
+        File(dir, "MESSAGES.DAT").writeBytes(ByteArray(128) { 32 })
+        val p = PacketLoader.load(dir)
+        assertEquals("Zone 1 Coordinator Contact Conference", p.area("189")?.title)
+        assertEquals(4, p.areas.size)
+    }
+
+    /** The user's real Mystic packet, when unpacked locally. */
+    @Test fun realMysticControlDat() {
+        val dir = File(System.getenv("BLUEMAIL_REAL_QWK") ?: "/nonexistent")
+        assumeTrue(dir.isDirectory)
+        val p = PacketLoader.load(dir)
+        println("areas ${p.areas.size}; 189 = ${p.area("189")?.title}")
+        assertEquals("Zone 1 Coordinator Contact Conference", p.area("189")?.title)
+        assertTrue(p.areas.none { it.title.startsWith("Conference ") })
+    }
+}
