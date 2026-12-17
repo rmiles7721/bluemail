@@ -30,8 +30,8 @@ android {
         applicationId = "io.github.rmiles7721.bluemail"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "0.5.1"
         // Shown on the About screen.
         buildConfigField("String", "BUILD_DATE",
             "\"" + LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)) + "\"")

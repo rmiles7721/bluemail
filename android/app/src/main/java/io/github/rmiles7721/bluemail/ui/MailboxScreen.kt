@@ -329,8 +329,11 @@ fun MailboxScreen(
                             item.startsWith("b:") -> p.bulletins.getOrNull(item.removePrefix("b:").toIntOrNull() ?: -1)
                                 ?.let { BulletinReader(it.name, it.text) }
                             else -> {
-                                val (aNum, idx) = item.split(':').let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: -1) }
-                                val msg = p.area(aNum)?.messages?.getOrNull(idx)
+                                // item is the message key: "area:index", or "packet|area:index" for
+                                // unread mail carried over from an older packet. Look it up by key,
+                                // since carried-over messages shift positions within an area.
+                                val aNum = item.substringAfterLast('|').substringBefore(':')
+                                val msg = p.area(aNum)?.messages?.firstOrNull { it.key == item }
                                 if (msg == null) Placeholder(Icons.Outlined.Mail, "Message not in this packet")
                                 else {
                                     // Siblings for previous/next: the list the message was opened from.
