@@ -1,0 +1,42 @@
+# blueMail for Android
+
+An Android offline mail reader for BBS mail packets, written in Kotlin and Jetpack Compose.
+The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, which were used as the spec.
+
+## Features
+- **Formats:** QWK, QWKE (long To/From/Subject, area flags, alias) and Blue Wave v3, for both reading and replies.
+  The reply files are `.REP` for QWK and `.NEW` (containing a `.UPL`, plus a `.UPI` for older doors) for Blue Wave.
+- **Transfer:** FTP, FTPS (explicit), or implicit TLS. The port is configurable, and you can choose passive or active mode and a remote folder.
+  A sync first uploads waiting replies and then downloads the new packet. The packet name can use wildcards (`*.qwk`), or be an exact name for BBSes that build the packet on request and don't list it.
+- **Offline-first:** downloaded packets are kept on the device. You can switch between packets, and read state is saved for each packet.
+  Replies wait in the Outbox until the next sync. Passwords are encrypted with an Android Keystore key.
+- **UI:** Material 3 Expressive, with:
+  - Dynamic color and the expressive motion scheme
+  - Split button (Sync), connected button groups (filters, FTP security), segmented lists and a floating toolbar with a FAB (reader)
+  - A search field built into the app bar
+  - Shape-morph icons and loading indicators
+  - Adaptive list-detail-extra layout (areas, messages, reader) for phones, foldables and tablets
+  - Edge-to-edge drawing and predictive back
+
+- **ANSI:** messages and bulletins with ANSI codes are drawn on an 80-column terminal grid with colors, cursor movement and block art. Replies quote the text without the codes.
+- **Reader:** swipe left or right to move to the next or previous message.
+
+- **Auto-sync:** each BBS can sync in the background every N minutes, hours or days (minimum 15 minutes). New mail posts a notification, and tapping it opens that BBS.
+- **Unsent replies:** leaving a BBS or exiting the app with replies in the Outbox asks whether to send them. Sending runs in the background.
+- **Tasker:** use the plugin action *blueMail Sync* (Plugin → blueMail). Choose Sync, Download or Send replies, for one BBS or all of them.
+  Tasker waits until the sync finishes and gets `%bm_new`, `%bm_personal`, `%bm_sent` and `%bm_result`. It's built on joaoapps' Tasker Plugin Library.
+
+## Build
+```
+cd android
+./gradlew assembleRelease      # signed only if keystore.properties exists
+./gradlew testDebugUnitTest    # packet tests, screenshot tests (build/shots)
+```
+For the FTP end-to-end test, set `BLUEMAIL_FTP_PORT` and `BLUEMAIL_FTP_ROOT`; it needs a server with the user `ray` and the password `secret`.
+
+## Not yet
+- SOUP, OMEN and Hippo packets
+- ARJ and LHA archives (only ZIP is supported)
+- Adding and dropping areas offline
+- Taglines
+
