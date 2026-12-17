@@ -10,7 +10,10 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Duration
 
-class FtpException(message: String) : IOException(message)
+open class FtpException(message: String) : IOException(message)
+
+/** The server had no packet for us (no matching file, 550, or an empty file): not an error for auto-sync. */
+class NoNewMailException(message: String) : FtpException(message)
 
 /**
  * Packet transfer over FTP/FTPS with a configurable port.
@@ -77,7 +80,7 @@ class FtpTransfer(private val profile: BbsProfile) : AutoCloseable {
             )
             val names = list().map { it.substringAfterLast('/') }
             names.filter { rx.matches(it) }.maxOrNull()
-                ?: throw FtpException(
+                ?: throw NoNewMailException(
                     "No file matching $p on the server" +
                         (if (names.isEmpty()) "." else " (found: ${names.take(8).joinToString()})") +
                         " If the BBS builds the packet on request, enter its exact name, e.g. MYBBS.QWK."
@@ -85,9 +88,11 @@ class FtpTransfer(private val profile: BbsProfile) : AutoCloseable {
         } else p
         val out = ByteArrayOutputStream()
         if (!ftp.retrieveFile(name, out)) {
-            throw FtpException("Download of $name failed: ${ftp.replyString?.trim()}")
+            val reply = ftp.replyString?.trim()
+            if (ftp.replyCode == 550) throw NoNewMailException("No new mail ($name: $reply)")
+            throw FtpException("Download of $name failed: $reply")
         }
-        if (out.size() == 0) throw FtpException("$name is empty — no new mail?")
+        if (out.size() == 0) throw NoNewMailException("No new mail ($name is empty)")
         return name to out.toByteArray()
     }
 

@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.rmiles7721.bluemail"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // Release signing is read from android/keystore.properties (not committed).
@@ -80,6 +80,8 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.commons.net)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.tasker.plugin)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

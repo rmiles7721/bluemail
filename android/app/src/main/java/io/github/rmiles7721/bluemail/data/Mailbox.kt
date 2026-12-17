@@ -142,5 +142,12 @@ class Mailbox(context: Context, val profileId: String) {
         tmp.renameTo(f)
     }
 
+    private val lastSyncFile = File(root, "lastsync.txt")
+
+    /** One line describing the last sync (time and result), shown under the BBS name. */
+    var lastSync: String?
+        get() = lastSyncFile.takeIf { it.exists() }?.readText()
+        set(v) { if (v == null) lastSyncFile.delete() else lastSyncFile.writeText(v) }
+
     fun deleteAll() = root.deleteRecursively()
 }

@@ -10,7 +10,9 @@ import io.github.rmiles7721.bluemail.data.ProfileStore
 import io.github.rmiles7721.bluemail.net.FtpTransfer
 import io.github.rmiles7721.bluemail.packet.OutgoingReply
 import io.github.rmiles7721.bluemail.packet.Packet
-import io.github.rmiles7721.bluemail.packet.PacketLoader
+import io.github.rmiles7721.bluemail.sync.SyncEngine
+import io.github.rmiles7721.bluemail.sync.SyncMode
+import io.github.rmiles7721.bluemail.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class SyncMode { BOTH, DOWNLOAD, UPLOAD }
 
 data class MailboxState(
     val profileId: String? = null,
@@ -33,6 +33,8 @@ data class MailboxState(
     val syncStep: String? = null,
     /** One-shot message for a snackbar. */
     val message: String? = null,
+    /** Time and result of the last sync (app, auto-sync or Tasker). */
+    val lastSync: String? = null,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -44,8 +46,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val mailbox: StateFlow<MailboxState> = _mailbox.asStateFlow()
     private var box: Mailbox? = null
 
+    /** Unsent replies per BBS, for the "send before leaving?" prompt. */
+    private val _outboxCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val outboxCounts: StateFlow<Map<String, Int>> = _outboxCounts.asStateFlow()
+
     init {
         viewModelScope.launch { _profiles.value = withContext(Dispatchers.IO) { store.load() } }
+        // Reload whatever is open when any sync finishes (in-app, auto-sync, Tasker).
+        viewModelScope.launch {
+            SyncEngine.finished.collect { r ->
+                if (r.profileId == _mailbox.value.profileId) reload(null)
+                refreshOutboxCounts()
+            }
+        }
+    }
+
+    fun refreshOutboxCounts() {
+        viewModelScope.launch {
+            _outboxCounts.value = withContext(Dispatchers.IO) {
+                _profiles.value.associate { it.id to Mailbox(getApplication(), it.id).outbox().size }.filterValues { it > 0 }
+            }
+        }
+    }
+
+    /** Send waiting replies in the background (survives leaving the app). */
+    fun sendInBackground(ids: Collection<String>) {
+        ids.forEach { SyncWorker.runNow(getApplication(), it, SyncMode.UPLOAD) }
     }
 
     fun profile(id: String) = _profiles.value.firstOrNull { it.id == id }
@@ -53,13 +79,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveProfile(p: BbsProfile) {
         val list = _profiles.value.filterNot { it.id == p.id } + p
         _profiles.value = list.sortedBy { it.name.lowercase() }
-        viewModelScope.launch(Dispatchers.IO) { store.save(_profiles.value) }
+        viewModelScope.launch(Dispatchers.IO) {
+            store.save(_profiles.value)
+            SyncWorker.schedule(getApplication(), p)
+        }
     }
 
     fun deleteProfile(id: String) {
         _profiles.value = _profiles.value.filterNot { it.id == id }
         viewModelScope.launch(Dispatchers.IO) {
             store.save(_profiles.value)
+            SyncWorker.cancel(getApplication(), id)
             Mailbox(getApplication(), id).deleteAll()
         }
         if (_mailbox.value.profileId == id) { box = null; _mailbox.value = MailboxState() }
@@ -88,6 +118,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { reload(null) }
     }
 
+    /** Open (or refresh) a BBS even if it is already the open one. */
+    fun reopenMailbox(profileId: String) {
+        if (_mailbox.value.profileId == profileId) viewModelScope.launch { reload(null) } else openMailbox(profileId)
+    }
+
     private suspend fun reload(packetName: String?) {
         val b = box ?: return
         _mailbox.update { it.copy(loading = true) }
@@ -95,14 +130,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val opened = b.open(packetName)
                 val st = b.state()
-                Snapshot(opened, st.read[opened?.first].orEmpty().toSet(), b.outbox(), b.packets().map { it.name })
+                Snapshot(opened, st.read[opened?.first].orEmpty().toSet(), b.outbox(), b.packets().map { it.name }, b.lastSync)
             }
         }
         result.onSuccess { s ->
             _mailbox.update {
                 it.copy(
                     packetName = s.opened?.first, packet = s.opened?.second, read = s.read,
-                    outbox = s.outbox, packets = s.packets, loading = false,
+                    outbox = s.outbox, packets = s.packets, loading = false, lastSync = s.lastSync,
+                    syncStep = if (it.profileId != null && it.profileId in SyncEngine.running) it.syncStep ?: "Syncing…" else null,
                 )
             }
         }.onFailure { e ->
@@ -111,7 +147,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private class Snapshot(val opened: Pair<String, Packet>?, val read: Set<String>, val outbox: List<OutgoingReply>,
-                           val packets: List<String>)
+                           val packets: List<String>, val lastSync: String?)
 
     fun switchPacket(name: String) = viewModelScope.launch { reload(name) }
 
@@ -149,58 +185,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveReply(r: OutgoingReply) {
         val b = box ?: return
         _mailbox.update { s -> s.copy(outbox = (s.outbox.filterNot { it.id == r.id } + r).sortedBy { it.createdMillis }) }
-        viewModelScope.launch(Dispatchers.IO) { b.saveReply(r) }
+        viewModelScope.launch(Dispatchers.IO) { b.saveReply(r); refreshOutboxCounts() }
     }
 
     fun deleteReply(id: String) {
         val b = box ?: return
         _mailbox.update { s -> s.copy(outbox = s.outbox.filterNot { it.id == id }) }
-        viewModelScope.launch(Dispatchers.IO) { b.deleteReply(id) }
+        viewModelScope.launch(Dispatchers.IO) { b.deleteReply(id); refreshOutboxCounts() }
     }
 
     fun consumeMessage() = _mailbox.update { it.copy(message = null) }
 
     fun sync(mode: SyncMode) {
-        val b = box ?: return
-        val state = _mailbox.value
-        val profile = state.profileId?.let(::profile) ?: return
-        if (state.syncStep != null) return
+        val id = _mailbox.value.profileId ?: return
+        if (_mailbox.value.syncStep != null || id in SyncEngine.running) return
         viewModelScope.launch {
             _mailbox.update { it.copy(syncStep = "Connecting…") }
-            val step: (String) -> Unit = { s -> _mailbox.update { it.copy(syncStep = s) } }
-            var newPacket: String? = null
-            val summary = withContext(Dispatchers.IO) {
-                runCatching {
-                    val parts = mutableListOf<String>()
-                    FtpTransfer(profile).use { ftp ->
-                        ftp.connect(step)
-                        val outbox = b.outbox()
-                        if (mode != SyncMode.DOWNLOAD && outbox.isNotEmpty()) {
-                            val packet = state.packet
-                                ?: error("Download a packet first: replies are built for the BBS's packet format.")
-                            val (autoName, bytes) = PacketLoader.buildReplies(packet, outbox)
-                            val name = profile.uploadName.trim().ifEmpty { autoName }
-                            step("Sending $name (${outbox.size} ${if (outbox.size == 1) "reply" else "replies"})…")
-                            ftp.upload(name, bytes)
-                            b.markSent(outbox.map { it.id }.toSet())
-                            parts += "Sent ${outbox.size} ${if (outbox.size == 1) "reply" else "replies"}"
-                        } else if (mode == SyncMode.UPLOAD) {
-                            parts += "Nothing to send"
-                        }
-                        if (mode != SyncMode.UPLOAD) {
-                            step("Downloading ${profile.downloadName}…")
-                            val (name, bytes) = ftp.download(profile.downloadName)
-                            newPacket = b.addPacket(name, bytes).name
-                            parts += "Got $name (${bytes.size / 1024} KB)"
-                        }
-                    }
-                    parts.joinToString(" · ")
-                }
+            val r = withContext(Dispatchers.IO) {
+                SyncEngine.sync(getApplication(), id, mode) { step -> _mailbox.update { it.copy(syncStep = step) } }
             }
-            _mailbox.update {
-                it.copy(syncStep = null, message = summary.getOrElse { e -> e.message ?: e.javaClass.simpleName })
-            }
-            if (newPacket != null || summary.isSuccess) reload(newPacket)
+            _mailbox.update { it.copy(syncStep = null, message = r.summary) }
+            // SyncEngine.finished triggers the reload.
         }
     }
 }

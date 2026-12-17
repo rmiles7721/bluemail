@@ -21,6 +21,11 @@ The packet formats follow the C++ blueMail drivers in `../bluemail/driver`, whic
 - **ANSI:** messages and bulletins with ANSI codes are drawn on an 80-column terminal grid with colors, cursor movement and block art. Replies quote the text without the codes.
 - **Reader:** swipe left or right to move to the next or previous message.
 
+- **Auto-sync:** each BBS can sync in the background every N minutes, hours or days (minimum 15 minutes). New mail posts a notification, and tapping it opens that BBS.
+- **Unsent replies:** leaving a BBS or exiting the app with replies in the Outbox asks whether to send them. Sending runs in the background.
+- **Tasker:** use the plugin action *blueMail Sync* (Plugin → blueMail). Choose Sync, Download or Send replies, for one BBS or all of them.
+  Tasker waits until the sync finishes and gets `%bm_new`, `%bm_personal`, `%bm_sent` and `%bm_result`. It's built on joaoapps' Tasker Plugin Library.
+
 ## Build
 ```
 cd android

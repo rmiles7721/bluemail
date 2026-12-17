@@ -155,3 +155,11 @@ class QwkTest {
         return m
     }
 }
+
+class IntervalTest {
+    @org.junit.Test fun split() {
+        org.junit.Assert.assertEquals(90 to io.github.rmiles7721.bluemail.ui.IntervalUnit.MINUTES, io.github.rmiles7721.bluemail.ui.splitInterval(90))
+        org.junit.Assert.assertEquals(2 to io.github.rmiles7721.bluemail.ui.IntervalUnit.HOURS, io.github.rmiles7721.bluemail.ui.splitInterval(120))
+        org.junit.Assert.assertEquals(3 to io.github.rmiles7721.bluemail.ui.IntervalUnit.DAYS, io.github.rmiles7721.bluemail.ui.splitInterval(4320))
+    }
+}

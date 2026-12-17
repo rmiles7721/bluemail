@@ -1,6 +1,7 @@
 package io.github.rmiles7721.bluemail.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -14,9 +15,18 @@ data class MailboxKey(val profileId: String)
 data class ComposeKey(val draft: Draft)
 
 @Composable
-fun BlueMailApp(vm: AppViewModel = viewModel()) {
+fun BlueMailApp(openProfile: String? = null, onOpened: () -> Unit = {}, vm: AppViewModel = viewModel()) {
     val backStack = remember { mutableStateListOf<Any>(ProfilesKey) }
     val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+
+    // Opened from a notification: show that BBS's mailbox (and force a reload of it).
+    LaunchedEffect(openProfile) {
+        val id = openProfile ?: return@LaunchedEffect
+        backStack.retainAll { it == ProfilesKey }
+        backStack.add(MailboxKey(id))
+        vm.reopenMailbox(id)
+        onOpened()
+    }
 
     NavDisplay(
         backStack = backStack,

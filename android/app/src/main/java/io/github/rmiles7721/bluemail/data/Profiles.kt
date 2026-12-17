@@ -30,6 +30,11 @@ data class BbsProfile(
     val downloadName: String = "*.qwk",
     /** Reply packet name; blank means the name the packet asks for (e.g. MYBBS.REP). */
     val uploadName: String = "",
+    /** Background sync on/off and its interval in minutes (WorkManager minimum is 15). */
+    val autoSync: Boolean = false,
+    val autoSyncMinutes: Int = 60,
+    /** Post a notification when a sync brings new mail. */
+    val notifyNewMail: Boolean = true,
 )
 
 /** AES-GCM with a key that never leaves the Android Keystore. */
@@ -90,6 +95,9 @@ class ProfileStore(context: Context) {
                 remoteDir = o.optString("remoteDir"),
                 downloadName = o.optString("downloadName", "*.qwk"),
                 uploadName = o.optString("uploadName"),
+                autoSync = o.optBoolean("autoSync", false),
+                autoSyncMinutes = o.optInt("autoSyncMinutes", 60),
+                notifyNewMail = o.optBoolean("notifyNewMail", true),
             )
         }
     }
@@ -105,6 +113,8 @@ class ProfileStore(context: Context) {
                     .put("security", p.security.name).put("passive", p.passive)
                     .put("remoteDir", p.remoteDir).put("downloadName", p.downloadName)
                     .put("uploadName", p.uploadName)
+                    .put("autoSync", p.autoSync).put("autoSyncMinutes", p.autoSyncMinutes)
+                    .put("notifyNewMail", p.notifyNewMail)
             )
         }
         val tmp = File(file.parentFile, "profiles.json.tmp")

@@ -7,6 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +73,18 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
     var dir by rememberSaveable { mutableStateOf(original.remoteDir) }
     var download by rememberSaveable { mutableStateOf(original.downloadName) }
     var upload by rememberSaveable { mutableStateOf(original.uploadName) }
+    var autoSync by rememberSaveable { mutableStateOf(original.autoSync) }
+    val (initAmount, initUnit) = remember(original) { splitInterval(original.autoSyncMinutes) }
+    var amount by rememberSaveable { mutableStateOf(initAmount.toString()) }
+    var unit by rememberSaveable { mutableStateOf(initUnit) }
+    var notify by rememberSaveable { mutableStateOf(original.notifyNewMail) }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val ctx = LocalContext.current
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -72,12 +92,16 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
 
     val portNum = port.toIntOrNull()
     val portOk = portNum != null && portNum in 1..65535
-    val valid = host.isNotBlank() && portOk && user.isNotBlank()
+    val intervalMinutes = (amount.toIntOrNull() ?: 0) * unit.minutes
+    val intervalOk = !autoSync || intervalMinutes >= 15
+    val valid = host.isNotBlank() && portOk && user.isNotBlank() && intervalOk
 
     fun current() = original.copy(
         name = name.trim().ifEmpty { host.trim() }, host = host.trim(), port = portNum ?: 21,
         username = user.trim(), password = pass, security = security, passive = passive,
         remoteDir = dir.trim(), downloadName = download.trim().ifEmpty { "*.qwk" }, uploadName = upload.trim(),
+        autoSync = autoSync, autoSyncMinutes = if (intervalMinutes >= 15) intervalMinutes else original.autoSyncMinutes,
+        notifyNewMail = notify,
     )
 
     Scaffold(
@@ -139,14 +163,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                         ) { Text(opt.label, maxLines = 1) }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Passive mode", style = MaterialTheme.typography.bodyLarge)
-                        Text("Leave on unless your BBS needs active FTP", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(passive, { passive = it })
-                }
+                SwitchRow("Passive mode", "Leave on unless your BBS needs active FTP", passive) { passive = it }
             }
             Section("Packets") {
                 Field(dir, { dir = it }, "Folder", "Optional; blank = the folder you land in after login")
@@ -154,6 +171,48 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                     "Wildcards allowed (*.qwk, *.su?). If the BBS builds the packet on request and doesn't list it, use its exact name, e.g. MYBBS.QWK")
                 Field(upload, { upload = it }, "Reply packet name",
                     "Blank = automatic (BBSID.REP for QWK, PACKETID.NEW for Blue Wave)")
+            }
+            Section("Auto-sync") {
+                SwitchRow("Sync automatically", "Sends waiting replies and fetches new mail in the background", autoSync) {
+                    autoSync = it
+                    if (it) askNotifications()
+                }
+                if (autoSync) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Every", style = MaterialTheme.typography.bodyLarge)
+                        OutlinedTextField(
+                            amount, { v -> amount = v.filter(Char::isDigit).take(4) }, singleLine = true,
+                            isError = !intervalOk,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(96.dp),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                        val units = IntervalUnit.entries
+                        units.forEachIndexed { i, u ->
+                            ToggleButton(
+                                checked = unit == u,
+                                onCheckedChange = { unit = u },
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    units.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                            ) { Text(u.label) }
+                        }
+                    }
+                    Text(
+                        if (intervalOk) "Android may run it a little later to save battery, and only when you're online."
+                        else "Android allows background syncs at most every 15 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (intervalOk) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    )
+                }
+                SwitchRow("Notify about new mail", "After auto-sync or a Tasker sync brings new messages", notify) {
+                    notify = it
+                    if (it) askNotifications()
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
@@ -200,3 +259,23 @@ private fun Field(
     keyboardOptions = KeyboardOptions(keyboardType = type),
     modifier = Modifier.fillMaxWidth(),
 )
+
+enum class IntervalUnit(val label: String, val minutes: Int) { MINUTES("Minutes", 1), HOURS("Hours", 60), DAYS("Days", 1440) }
+
+/** 90 -> (90, MINUTES), 120 -> (2, HOURS), 2880 -> (2, DAYS) */
+internal fun splitInterval(minutes: Int): Pair<Int, IntervalUnit> = when {
+    minutes >= 1440 && minutes % 1440 == 0 -> minutes / 1440 to IntervalUnit.DAYS
+    minutes >= 60 && minutes % 60 == 0 -> minutes / 60 to IntervalUnit.HOURS
+    else -> minutes to IntervalUnit.MINUTES
+}
+
+@Composable
+private fun SwitchRow(title: String, help: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked, onChange)
+    }
+}

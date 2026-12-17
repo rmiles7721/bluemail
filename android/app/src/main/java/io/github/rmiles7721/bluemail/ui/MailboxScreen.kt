@@ -54,7 +54,10 @@ import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AppBarWithSearch
+import androidx.compose.material3.Button
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
@@ -117,6 +120,7 @@ import io.github.rmiles7721.bluemail.packet.BbsText
 import io.github.rmiles7721.bluemail.packet.Message
 import io.github.rmiles7721.bluemail.packet.OutgoingReply
 import io.github.rmiles7721.bluemail.packet.Packet
+import io.github.rmiles7721.bluemail.sync.SyncMode
 import kotlinx.coroutines.launch
 
 private const val PERSONAL = "@personal"
@@ -152,6 +156,29 @@ fun MailboxScreen(
 
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.consumeMessage() }
+    }
+
+    // Leaving with replies still in the outbox: offer to send them.
+    var askSend by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { if (state.outbox.isNotEmpty()) askSend = true else onBack() }
+    BackHandler(enabled = state.outbox.isNotEmpty() && !navigator.canNavigateBack()) { askSend = true }
+    if (askSend) {
+        val n = state.outbox.size
+        AlertDialog(
+            onDismissRequest = { askSend = false },
+            icon = { Icon(Icons.Outlined.Outbox, null) },
+            title = { Text("Send $n unsent ${if (n == 1) "reply" else "replies"}?") },
+            text = { Text("${if (n == 1) "It's" else "They're"} still in the Outbox. Sending runs in the background, so you can leave right away.") },
+            confirmButton = {
+                Button(onClick = { askSend = false; vm.sendInBackground(listOf(profileId)); onBack() }) { Text("Send now") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askSend = false }) { Text("Cancel") }
+                    TextButton(onClick = { askSend = false; onBack() }) { Text("Leave unsent") }
+                }
+            },
+        )
     }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -205,7 +232,7 @@ fun MailboxScreen(
             AppBarWithSearch(
                 state = searchState,
                 inputField = inputField,
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     PacketMenu(state.packets, state.packetName, vm::switchPacket, vm::deletePacket)
                     IconButton(onClick = onEditProfile) { Icon(Icons.Outlined.Edit, "BBS settings") }
@@ -240,6 +267,7 @@ fun MailboxScreen(
                             selected = listId,
                             onSelect = ::openList,
                             syncStep = state.syncStep,
+                            lastSync = state.lastSync,
                             hasProfile = profile != null,
                             onSync = vm::sync,
                             onImport = { importer.launch(arrayOf("*/*")) },
@@ -344,6 +372,7 @@ private fun AreaPane(
     selected: String?,
     onSelect: (String) -> Unit,
     syncStep: String?,
+    lastSync: String?,
     hasProfile: Boolean,
     onSync: (SyncMode) -> Unit,
     onImport: () -> Unit,
@@ -379,6 +408,12 @@ private fun AreaPane(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (lastSync != null) Text(
+                            "Last sync: $lastSync",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -403,6 +438,10 @@ private fun AreaPane(
                     }
                 }
             } else if (!loading) {
+                if (lastSync != null) item(key = "last") {
+                    Text("Last sync: $lastSync", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 item(key = "empty") {
                     Text(
                         "Sync to fetch your first packet" + if (hasProfile) "." else " (set up the BBS first).",

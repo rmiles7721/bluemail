@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">blueMail</string>
+    <string name="explanation_for_special_use_action">Runs a blueMail sync that Tasker asked for and returns the result to Tasker.</string>
+    <string name="tasker_input_bbs">BBS (blank = all)</string>
+    <string name="tasker_input_mode">Mode (BOTH, DOWNLOAD or UPLOAD)</string>
+    <string name="tasker_out_new">New messages</string>
+    <string name="tasker_out_new_desc">Number of messages in the packet(s) downloaded by this sync</string>
+    <string name="tasker_out_personal">Messages to you</string>
+    <string name="tasker_out_personal_desc">How many of the new messages are addressed to you</string>
+    <string name="tasker_out_sent">Replies sent</string>
+    <string name="tasker_out_sent_desc">Number of replies uploaded from the outbox</string>
+    <string name="tasker_out_result">Result</string>
+    <string name="tasker_out_result_desc">What happened, one line per BBS</string>
 </resources>

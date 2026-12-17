@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -37,7 +40,7 @@ class ScreenshotTest {
         fun seed() {
             val app = ApplicationProvider.getApplicationContext<Application>()
             ProfileStore(app).save(listOf(BbsProfile(id = "p1", name = "Shadowscope", host = "bbs.example.com", port = 47123,
-                username = "ray")))
+                username = "ray", autoSync = true, autoSyncMinutes = 120)))
             val box = Mailbox(app, "p1")
             if (box.packets().isNotEmpty()) return
             val control = listOf("Shadowscope BBS", "GA", "", "Ray, Sysop", "0,SHADOW", "", "RAY MILES", "", "0", "6", "2",
@@ -76,6 +79,8 @@ class ScreenshotTest {
             val files = listOf("CONTROL.DAT" to control.toByteArray(Charsets.ISO_8859_1), "MESSAGES.DAT" to dat.toByteArray(),
                 "NEWS" to "System news: QWK over FTP is live.".toByteArray())
             box.addPacket("SHADOW.QWK", Archive.zip(files))
+            box.saveReply(io.github.rmiles7721.bluemail.packet.OutgoingReply("seed", "1", "General Chat", "RAY MILES",
+                "BOB JONES", "Re: Welcome", "Thanks!", false, 101, null, false, false, 1_797_000_000_000L))
         }
     }
 
@@ -114,6 +119,24 @@ class ScreenshotTest {
         compose.onAllNodesWithText("ANSI colour test").onFirst().performClick()
         compose.waitForIdle()
         shot("7-phone-ansi")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun settingsAndExitPrompt() {
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Edit Shadowscope").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Sync automatically").performScrollTo()
+        compose.waitForIdle()
+        shot("8-phone-autosync-settings")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Shadowscope").onFirst().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("General Chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Send 1 unsent reply?").assertExists()
+        shot("9-phone-unsent-prompt")
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-xhdpi")

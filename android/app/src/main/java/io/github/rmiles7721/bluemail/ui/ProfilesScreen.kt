@@ -1,6 +1,17 @@
 package io.github.rmiles7721.bluemail.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.Outbox
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +53,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun ProfilesScreen(vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
+    val outbox by vm.outboxCounts.collectAsStateWithLifecycle()
+    LaunchedEffect(profiles) { vm.refreshOutboxCounts() }
+
+    // Exiting the app with unsent replies anywhere: offer to send them first.
+    val activity = LocalActivity.current
+    var askSend by remember { mutableStateOf(false) }
+    BackHandler(enabled = outbox.isNotEmpty()) { askSend = true }
+    if (askSend) {
+        val total = outbox.values.sum()
+        val where = outbox.keys.mapNotNull { id -> profiles.firstOrNull { it.id == id }?.name }.joinToString()
+        AlertDialog(
+            onDismissRequest = { askSend = false },
+            icon = { Icon(Icons.Outlined.Outbox, null) },
+            title = { Text("Send $total unsent ${if (total == 1) "reply" else "replies"}?") },
+            text = { Text("Waiting in the Outbox for $where. Sending runs in the background, so the app can close right away.") },
+            confirmButton = {
+                Button(onClick = { askSend = false; vm.sendInBackground(outbox.keys); activity?.finish() }) { Text("Send now") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askSend = false }) { Text("Cancel") }
+                    TextButton(onClick = { askSend = false; activity?.finish() }) { Text("Exit unsent") }
+                }
+            },
+        )
+    }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -88,7 +125,13 @@ fun ProfilesScreen(vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit
                                 }
                             }
                         },
-                        supportingContent = { Text("${p.username} @ ${p.host}:${p.port}") },
+                        supportingContent = {
+                            Text(
+                                "${p.username} @ ${p.host}:${p.port}" +
+                                    (if (p.autoSync) " · auto" else "") +
+                                    (outbox[p.id]?.let { " · $it unsent" } ?: ""),
+                            )
+                        },
                         trailingContent = {
                             IconButton(onClick = { onEdit(p.id) }) { Icon(Icons.Outlined.Edit, "Edit ${p.name}") }
                         },
