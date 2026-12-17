@@ -27,8 +27,8 @@ android {
         applicationId = "io.github.rmiles7721.bluemail"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     // Release signing is read from android/keystore.properties (not committed).
@@ -57,6 +57,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Fresh JVM per test class: Robolectric/FileProvider keep static state between classes.
+            it.forkEvery = 1
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
         }
@@ -81,6 +83,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.commons.net)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.documentfile)
     implementation(libs.tasker.plugin)
     debugImplementation(libs.compose.ui.tooling)
 

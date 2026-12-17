@@ -8,6 +8,7 @@ navigation3 = "1.2.2"
 coroutines = "1.11.0"
 commonsNet = "3.13.0"
 work = "2.12.0"
+documentfile = "1.1.0"
 taskerPlugin = "0.4.10"
 coreKtx = "1.20.0"
 junit = "4.13.2"
@@ -31,6 +32,7 @@ compose-material3-adaptive-layout = { module = "androidx.compose.material3.adapt
 compose-material3-adaptive-navigation = { module = "androidx.compose.material3.adaptive:adaptive-navigation" }
 compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "documentfile" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 tasker-plugin = { module = "com.joaomgcd:taskerpluginlibrary", version.ref = "taskerPlugin" }
 commons-net = { module = "commons-net:commons-net", version.ref = "commonsNet" }

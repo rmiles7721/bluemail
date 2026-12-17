@@ -35,6 +35,8 @@ data class BbsProfile(
     val autoSyncMinutes: Int = 60,
     /** Post a notification when a sync brings new mail. */
     val notifyNewMail: Boolean = true,
+    /** Optional folder on the phone (a SAF tree URI) that gets a copy of every downloaded packet. */
+    val saveFolderUri: String = "",
 )
 
 /** AES-GCM with a key that never leaves the Android Keystore. */
@@ -98,6 +100,7 @@ class ProfileStore(context: Context) {
                 autoSync = o.optBoolean("autoSync", false),
                 autoSyncMinutes = o.optInt("autoSyncMinutes", 60),
                 notifyNewMail = o.optBoolean("notifyNewMail", true),
+                saveFolderUri = o.optString("saveFolderUri"),
             )
         }
     }
@@ -115,6 +118,7 @@ class ProfileStore(context: Context) {
                     .put("uploadName", p.uploadName)
                     .put("autoSync", p.autoSync).put("autoSyncMinutes", p.autoSyncMinutes)
                     .put("notifyNewMail", p.notifyNewMail)
+                    .put("saveFolderUri", p.saveFolderUri)
             )
         }
         val tmp = File(file.parentFile, "profiles.json.tmp")

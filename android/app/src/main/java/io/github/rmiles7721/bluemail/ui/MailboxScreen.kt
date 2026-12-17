@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Outbox
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -146,6 +147,7 @@ fun MailboxScreen(
 ) {
     LaunchedEffect(profileId) { vm.openMailbox(profileId) }
     val state by vm.mailbox.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val profile = vm.profile(profileId)
     val packet = state.packet
     val scope = rememberCoroutineScope()
@@ -234,7 +236,8 @@ fun MailboxScreen(
                 inputField = inputField,
                 navigationIcon = { TipIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", leave) },
                 actions = {
-                    PacketMenu(state.packets, state.packetName, vm::switchPacket, vm::deletePacket)
+                    PacketMenu(state.packets, state.packetName, vm::switchPacket, vm::deletePacket,
+                        onShare = { name -> vm.packetFile(name)?.let { sharePacket(ctx, it) } })
                     TipIconButton(Icons.Outlined.Edit, "BBS settings", onEditProfile)
                 },
             )
@@ -542,7 +545,10 @@ private fun SyncControls(syncStep: String?, onSync: (SyncMode) -> Unit, onImport
 }
 
 @Composable
-private fun PacketMenu(packets: List<String>, current: String?, onSwitch: (String) -> Unit, onDelete: (String) -> Unit) {
+private fun PacketMenu(
+    packets: List<String>, current: String?, onSwitch: (String) -> Unit, onDelete: (String) -> Unit,
+    onShare: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         TipIconButton(Icons.Outlined.Inventory2, "Downloaded packets", { open = true }, enabled = packets.isNotEmpty())
@@ -555,7 +561,10 @@ private fun PacketMenu(packets: List<String>, current: String?, onSwitch: (Strin
                     },
                     onClick = { open = false; onSwitch(name) },
                     trailingIcon = {
-                        IconButton(onClick = { open = false; onDelete(name) }) { Icon(Icons.Outlined.Delete, "Delete $name") }
+                        Row {
+                            TipIconButton(Icons.Outlined.Share, "Share this packet", { open = false; onShare(name) })
+                            TipIconButton(Icons.Outlined.Delete, "Delete this packet", { open = false; onDelete(name) })
+                        }
                     },
                 )
             }
@@ -822,4 +831,18 @@ private fun Placeholder(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         Spacer(Modifier.height(16.dp))
         Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Hand a stored packet to Android's share sheet (e.g. to attach it to a chat or save it elsewhere). */
+private fun sharePacket(context: android.content.Context, file: java.io.File) {
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    // Stored as "yyyyMMdd-HHmmss-SHADOW9.QWK"; offer the BBS's own name.
+    val niceName = file.name.drop(16).ifEmpty { file.name }
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("application/octet-stream")
+        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .putExtra(android.content.Intent.EXTRA_TITLE, niceName)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = android.content.ClipData.newRawUri(niceName, uri)
+    context.startActivity(android.content.Intent.createChooser(send, "Share $niceName"))
 }

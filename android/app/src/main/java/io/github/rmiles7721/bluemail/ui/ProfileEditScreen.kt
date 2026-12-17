@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.width
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
+import android.net.Uri
+import io.github.rmiles7721.bluemail.data.PhoneFolder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -78,8 +81,16 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
     var amount by rememberSaveable { mutableStateOf(initAmount.toString()) }
     var unit by rememberSaveable { mutableStateOf(initUnit) }
     var notify by rememberSaveable { mutableStateOf(original.notifyNewMail) }
+    var saveFolder by rememberSaveable { mutableStateOf(original.saveFolderUri) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val ctx = LocalContext.current
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
+            saveFolder = uri.toString()
+        }
+    }
     fun askNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -101,7 +112,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
         username = user.trim(), password = pass, security = security, passive = passive,
         remoteDir = dir.trim(), downloadName = download.trim().ifEmpty { "*.qwk" }, uploadName = upload.trim(),
         autoSync = autoSync, autoSyncMinutes = if (intervalMinutes >= 15) intervalMinutes else original.autoSyncMinutes,
-        notifyNewMail = notify,
+        notifyNewMail = notify, saveFolderUri = saveFolder,
     )
 
     Scaffold(
@@ -166,11 +177,24 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                 SwitchRow("Passive mode", "Leave on unless your BBS needs active FTP", passive) { passive = it }
             }
             Section("Packets") {
-                Field(dir, { dir = it }, "Folder", "Optional; blank = the folder you land in after login")
+                Field(dir, { dir = it }, "Folder on the BBS (FTP)", "Optional; blank = the folder you land in after logging in")
                 Field(download, { download = it }, "Packet to download",
                     "Wildcards allowed (*.qwk, *.su?). If the BBS builds the packet on request and doesn't list it, use its exact name, e.g. MYBBS.QWK")
                 Field(upload, { upload = it }, "Reply packet name",
                     "Blank = automatic (BBSID.REP for QWK, PACKETID.NEW for Blue Wave)")
+                Text("Save packets to phone", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (saveFolder.isBlank()) "Off: packets are only kept inside the app"
+                    else "Each downloaded packet is also copied to: " + (PhoneFolder.displayName(ctx, saveFolder) ?: "(folder no longer available)"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { folderPicker.launch(saveFolder.takeIf { it.isNotBlank() }?.let(Uri::parse)) }) {
+                        Text(if (saveFolder.isBlank()) "Choose folder" else "Change folder")
+                    }
+                    if (saveFolder.isNotBlank()) TextButton(onClick = { saveFolder = "" }) { Text("Turn off") }
+                }
             }
             Section("Auto-sync") {
                 SwitchRow("Sync automatically", "Sends waiting replies and fetches new mail in the background", autoSync) {

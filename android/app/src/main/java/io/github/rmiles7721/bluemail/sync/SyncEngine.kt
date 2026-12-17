@@ -100,6 +100,10 @@ object SyncEngine {
                 try {
                     val (name, bytes) = ftp.download(profile.downloadName)
                     val stored = box.addPacket(name, bytes).name
+                    if (profile.saveFolderUri.isNotBlank()) {
+                        runCatching { io.github.rmiles7721.bluemail.data.PhoneFolder.savePacket(app, profile.saveFolderUri, stored, bytes) }
+                            .onFailure { e -> parts += "Not saved to phone folder: ${e.message}" }
+                    }
                     val packet = box.open(stored)!!.second // also makes it the open packet
                     newPacket = stored
                     newMessages = packet.areas.sumOf { it.messages.size }

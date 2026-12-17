@@ -149,6 +149,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private class Snapshot(val opened: Pair<String, Packet>?, val read: Set<String>, val outbox: List<OutgoingReply>,
                            val packets: List<String>, val lastSync: String?)
 
+    fun packetFile(name: String): java.io.File? = box?.packetFile(name)
+
     fun switchPacket(name: String) = viewModelScope.launch { reload(name) }
 
     fun deletePacket(name: String) {

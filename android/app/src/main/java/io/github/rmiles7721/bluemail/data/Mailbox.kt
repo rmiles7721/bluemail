@@ -38,6 +38,8 @@ class Mailbox(context: Context, val profileId: String) {
         return f
     }
 
+    fun packetFile(name: String): File? = File(packetsDir, name).takeIf { it.isFile }
+
     fun deletePacket(name: String) {
         File(packetsDir, name).delete()
         val st = state()

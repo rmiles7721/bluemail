@@ -28,6 +28,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Lets "Share packet" hand stored packets to other apps -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Tasker / Locale action plugin: "blueMail Sync" -->
         <activity
             android:name=".tasker.TaskerConfigActivity"
