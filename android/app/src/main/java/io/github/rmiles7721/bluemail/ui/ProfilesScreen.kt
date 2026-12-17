@@ -51,7 +51,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun ProfilesScreen(vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit) {
+fun ProfilesScreen(
+    vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit,
+    onSettings: () -> Unit = {}, onAbout: () -> Unit = {},
+) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val outbox by vm.outboxCounts.collectAsStateWithLifecycle()
     LaunchedEffect(profiles) { vm.refreshOutboxCounts() }
@@ -86,6 +89,7 @@ fun ProfilesScreen(vm: AppViewModel, onOpen: (String) -> Unit, onAdd: () -> Unit
             LargeFlexibleTopAppBar(
                 title = { Text("blueMail") },
                 subtitle = { Text("Offline BBS mail") },
+                actions = { MainMenu(onSettings, onAbout) },
                 scrollBehavior = scroll,
             )
         },

@@ -116,6 +116,25 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun menuAndAbout() {
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+        shot("a1-main-menu")
+        compose.onNodeWithText("About").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Version ${io.github.rmiles7721.bluemail.BuildConfig.VERSION_NAME}").assertExists()
+        shot("a2-about")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Settings").performClick()
+        compose.waitForIdle()
+        shot("a3-settings")
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun ansi() {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Shadowscope").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Shadowscope").onFirst().performClick()

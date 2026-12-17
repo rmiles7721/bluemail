@@ -13,6 +13,8 @@ data object ProfilesKey
 data class EditProfileKey(val id: String?)
 data class MailboxKey(val profileId: String)
 data class ComposeKey(val draft: Draft)
+data object SettingsKey
+data object AboutKey
 
 @Composable
 fun BlueMailApp(openProfile: String? = null, onOpened: () -> Unit = {}, vm: AppViewModel = viewModel()) {
@@ -48,12 +50,16 @@ fun BlueMailApp(openProfile: String? = null, onOpened: () -> Unit = {}, vm: AppV
                 is ComposeKey -> NavEntry(key) {
                     ComposeScreen(vm, key.draft, onDone = pop)
                 }
+                is SettingsKey -> NavEntry(key) { SettingsScreen(onBack = pop) }
+                is AboutKey -> NavEntry(key) { AboutScreen(onBack = pop) }
                 else -> NavEntry(key) {
                     ProfilesScreen(
                         vm = vm,
                         onOpen = { backStack.add(MailboxKey(it)) },
                         onAdd = { backStack.add(EditProfileKey(null)) },
                         onEdit = { backStack.add(EditProfileKey(it)) },
+                        onSettings = { backStack.add(SettingsKey) },
+                        onAbout = { backStack.add(AboutKey) },
                     )
                 }
             }

@@ -1,3 +1,6 @@
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -27,8 +30,11 @@ android {
         applicationId = "io.github.rmiles7721.bluemail"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.2"
+        versionCode = 9
+        versionName = "0.5.0"
+        // Shown on the About screen.
+        buildConfigField("String", "BUILD_DATE",
+            "\"" + LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)) + "\"")
     }
 
     // Release signing is read from android/keystore.properties (not committed).
@@ -51,7 +57,7 @@ android {
             signingConfig = releaseSigning
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     lint { abortOnError = false; checkReleaseBuilds = false }
     testOptions {
