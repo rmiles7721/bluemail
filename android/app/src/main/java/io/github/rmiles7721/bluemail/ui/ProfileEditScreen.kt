@@ -204,7 +204,7 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                 OutlinedTextField(
                     nodelists, { nodelists = it },
                     label = { Text("Nodelists on the BBS (FTP)") },
-                    placeholder = { Text("FSX_NODE/FSXNET.Z*") },
+                    placeholder = { Text("Example: FSX_NODE/FSXNET.Z*", fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) },
                     supportingText = {
                         Text("One per line: folder/file. Wildcards allowed, so the weekly day number can change (NODELIST.Z*). " +
                             "ZIPped or plain nodelists both work. Fetched on a sync once a week, for looking up netmail addresses.")
@@ -230,6 +230,10 @@ fun ProfileEditScreen(vm: AppViewModel, id: String?, onDone: () -> Unit) {
                         },
                     ) { Text("Update nodelists now") }
                     if (updatingNodelists) LoadingIndicator(Modifier.size(32.dp))
+                }
+                if (nodelists.isBlank()) {
+                    Text("Type at least one nodelist line above to turn on the button.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Section("Auto-sync") {
