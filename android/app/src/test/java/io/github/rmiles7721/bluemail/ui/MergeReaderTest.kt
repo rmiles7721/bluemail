@@ -85,8 +85,8 @@ class MergeReaderTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Body of the older message", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Message not in this packet").assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/shots/m1-carried-over.png")
-        // Swipe to the next one: the message from the newest packet
-        compose.onRoot().performTouchInput { swipeLeft(startX = right * 0.9f, endX = left + right * 0.1f) }
+        // Lists are newest first: swipe back to the previous one, the message from the newest packet
+        compose.onRoot().performTouchInput { swipeRight(startX = left + right * 0.1f, endX = right * 0.9f) }
         compose.waitUntil(5000) { compose.onAllNodesWithText("Body of the newer message", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onRoot().captureRoboImage("build/shots/m2-newer.png")
     }

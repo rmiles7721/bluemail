@@ -101,12 +101,12 @@ class ScreenshotTest {
         compose.onAllNodesWithText("Re: Welcome").onFirst().performClick()
         compose.waitForIdle()
         shot("4-phone-reader")
-        // Swipe left -> next message in the list
-        compose.onRoot().performTouchInput { swipeLeft(startX = right * 0.9f, endX = left + right * 0.1f) }
+        // Lists are newest first: swipe right -> the newer message above it in the list
+        compose.onRoot().performTouchInput { swipeRight(startX = left + right * 0.1f, endX = right * 0.9f) }
         compose.waitForIdle()
         compose.waitUntil(5000) { compose.onAllNodesWithText("New art pack is in the file area.").fetchSemanticsNodes().isNotEmpty() }
         shot("4b-phone-reader-swiped-next")
-        compose.onRoot().performTouchInput { swipeRight(startX = left + right * 0.1f, endX = right * 0.9f) }
+        compose.onRoot().performTouchInput { swipeLeft(startX = right * 0.9f, endX = left + right * 0.1f) }
         compose.waitForIdle()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Nice! Glad to see it running again.", substring = true).fetchSemanticsNodes().isNotEmpty() }
         // Long-press shows the button's label
