@@ -133,11 +133,16 @@ private const val SEARCH = "@search"
 
 private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), MINE("To me") }
 
-/** A list shown in the detail pane: a real area or one of the pseudo areas. */
+/** A list shown in the detail pane: a real area or one of the pseudo areas, newest first. */
 private fun messagesFor(packet: Packet, listId: String): List<Message> = when (listId) {
     PERSONAL -> packet.areas.flatMap { a -> a.messages.filter { it.isPersonal } }
     else -> packet.area(listId)?.messages.orEmpty()
-}
+}.newestFirst()
+
+/** Newest first by date; messages without a usable date keep their packet order among themselves. */
+private fun List<Message>.newestFirst(): List<Message> =
+    withIndex().sortedWith(compareByDescending<IndexedValue<Message>> { it.value.epochMillis ?: Long.MIN_VALUE }
+        .thenByDescending { it.index }).map { it.value }
 
 @Composable
 fun MailboxScreen(
@@ -382,7 +387,7 @@ fun MailboxScreen(
                                 else {
                                     // Siblings for previous/next: the list the message was opened from.
                                     val siblings = when (listId) {
-                                        null, SEARCH -> p.area(aNum)?.messages.orEmpty()
+                                        null, SEARCH -> p.area(aNum)?.messages.orEmpty().newestFirst()
                                         else -> messagesFor(p, listId)
                                     }
                                     val pos = siblings.indexOfFirst { it.key == msg.key }
