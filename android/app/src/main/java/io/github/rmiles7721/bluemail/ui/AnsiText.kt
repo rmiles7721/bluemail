@@ -3,6 +3,10 @@ package io.github.rmiles7721.bluemail.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -12,31 +16,69 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.rmiles7721.bluemail.packet.Ansi
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * ANSI text drawn on a fixed character grid, like a terminal: every column is exactly
  * the same width whatever glyph the font has, so box lines and ANSI art stay aligned.
  * 80 columns are fitted to the width (cells never narrower than [MIN_CELL_DP]; it
  * scrolls sideways on very narrow screens). Cells are 1:2, like VGA text mode.
+ *
+ * Two fingers pinch to zoom in (up to [MAX_ZOOM]x) and back out; one finger still
+ * scrolls the message, and sideways once zoomed in.  Each message opens at 1x.
  */
 @Composable
 fun AnsiText(text: String, modifier: Modifier = Modifier) {
     val screen = remember(text) { Ansi.render(text) }
     val plain = remember(text) { Ansi.strip(text) }
     val density = LocalDensity.current
-    Surface(color = Color.Black, shape = MaterialTheme.shapes.medium, modifier = modifier) {
+    var zoom by remember(text) { mutableFloatStateOf(1f) }
+    val hScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // Pinch zoom: watch every gesture before the scrollers (and the message pager) do; when
+    // two or more fingers are down, take the gesture and zoom around the point between them.
+    val pinch = Modifier.pointerInput(text) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.count { it.pressed } >= 2) {
+                    val step = event.calculateZoom()
+                    val old = zoom
+                    val new = (old * step).coerceIn(1f, MAX_ZOOM)
+                    if (new != old) {
+                        val cx = event.calculateCentroid(useCurrent = true).x
+                        val target = ((hScroll.value + cx) * new / old - cx).roundToInt()
+                        zoom = new
+                        // after the next frame the canvas has its new width, so the scroll can reach it
+                        scope.launch { withFrameNanos { }; hScroll.scrollTo(target.coerceAtLeast(0)) }
+                    }
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+    Surface(color = Color.Black, shape = MaterialTheme.shapes.medium, modifier = modifier.then(pinch)) {
         BoxWithConstraints(Modifier.padding(8.dp)) {
             val cols = screen.width
-            val cellDp = maxOf(maxWidth / cols, MIN_CELL_DP.dp)
+            val cellDp = maxOf(maxWidth / cols, MIN_CELL_DP.dp) * zoom
             val cellW = with(density) { cellDp.toPx() }
             val cellH = cellW * 2f
             val paint = remember(cellW) {
@@ -53,7 +95,7 @@ fun AnsiText(text: String, modifier: Modifier = Modifier) {
             val baseline = (cellH - (paint.descent() - paint.ascent())) / 2f - paint.ascent()
             Canvas(
                 Modifier
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(hScroll)
                     .width(cellDp * cols)
                     .height(cellDp * 2 * screen.rows.size.coerceAtLeast(1))
                     .semantics { contentDescription = plain },
@@ -92,6 +134,7 @@ fun AnsiText(text: String, modifier: Modifier = Modifier) {
 }
 
 private const val MIN_CELL_DP = 4.2f
+private const val MAX_ZOOM = 4f
 
 private fun fill(c: android.graphics.Canvas, p: Paint, color: Int, l: Float, t: Float, r: Float, b: Float) {
     p.color = color
