@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
@@ -218,6 +219,27 @@ fun MailboxScreen(
                 replyTo = m.number,
                 isPrivate = m.isPrivate,
                 netAddress = if (area?.isNetmail == true) m.netAddress else null,
+            )
+        )
+    }
+
+    /** Answer an echomail message privately, by netmail to the address it came from. */
+    fun netmailReply(m: Message) {
+        val p = packet ?: return
+        val net = p.areas.firstOrNull { it.isNetmail && !it.isInternet && it.canPost }
+        if (net == null) {
+            android.widget.Toast.makeText(ctx, "This BBS has no netmail area in your mail packet", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        onCompose(
+            Draft(
+                profileId = profileId,
+                areaNumber = net.number,
+                to = m.from,
+                subject = if (m.subject.startsWith("Re:", true)) m.subject else "Re: ${m.subject}",
+                body = BbsText.quote(m.from, m.body) + "\n\n",
+                isPrivate = true,
+                netAddress = m.netAddress ?: BbsText.originAddress(m.body),
             )
         )
     }
@@ -404,6 +426,7 @@ fun MailboxScreen(
                                                 scope.launch { navigator.navigateBack() }
                                             },
                                             onReply = { m, quote -> reply(m, quote) },
+                                            onNetmailReply = { m -> netmailReply(m) },
                                         )
                                     }
                                 }
@@ -755,6 +778,7 @@ private fun Reader(
     onShown: (Message) -> Unit,
     onMarkUnread: (Message) -> Unit,
     onReply: (Message, Boolean) -> Unit,
+    onNetmailReply: (Message) -> Unit,
 ) {
     // Swipe left/right between messages of the list the message was opened from.
     val pager = rememberPagerState(initialPage = startIndex.coerceAtLeast(0)) { siblings.size }
@@ -788,6 +812,9 @@ private fun Reader(
                 { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = pager.currentPage < siblings.lastIndex)
             TipIconButton(Icons.AutoMirrored.Outlined.Send, "Reply without quote", { onReply(current, false) },
                 enabled = area?.canPost != false)
+            if (area?.isNetmail != true) {
+                TipIconButton(Icons.Outlined.AlternateEmail, "Reply by netmail", { onNetmailReply(current) })
+            }
             TipIconButton(Icons.Outlined.MarkEmailUnread, "Mark unread", { onMarkUnread(current) })
             TipIconButton(
                 if (showKludges) Icons.Outlined.Close else Icons.Outlined.Code,
@@ -830,11 +857,15 @@ private fun MessagePage(packet: Packet, msg: Message, showKludges: Boolean) {
         }
         Spacer(Modifier.height(16.dp))
         val shown = if (showKludges) msg.body.replace('\u0001', '@') else BbsText.stripKludges(msg.body)
+        // tapping a link asks whether to open it in the browser or copy it
+        var linkMenu by remember(msg.key) { mutableStateOf<String?>(null) }
+        linkMenu?.let { LinkMenu(it) { linkMenu = null } }
         if (Ansi.hasAnsi(shown)) {
             AnsiText(shown, Modifier.fillMaxWidth())
         } else SelectionContainer {
             Text(
-                styledBody(shown, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary),
+                styledBody(shown, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
+                    linkColor = MaterialTheme.colorScheme.secondary, onLink = { linkMenu = it }),
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -842,9 +873,11 @@ private fun MessagePage(packet: Packet, msg: Message, showKludges: Boolean) {
     }
 }
 
-/** Quote lines (" XX> ...") and tear/origin lines get their own colour. */
+/** Quote lines (" XX> ...") and tear/origin lines get their own colour; links are underlined and tappable. */
 private fun styledBody(body: String, quoteColor: androidx.compose.ui.graphics.Color,
-                       tearColor: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+                       tearColor: androidx.compose.ui.graphics.Color,
+                       linkColor: androidx.compose.ui.graphics.Color = quoteColor,
+                       onLink: (String) -> Unit = {}): AnnotatedString = buildAnnotatedString {
     val quoteRx = Regex("^ ?[A-Za-z0-9]{0,4}>")
     body.lines().forEachIndexed { i, line ->
         if (i > 0) append('\n')
@@ -854,6 +887,17 @@ private fun styledBody(body: String, quoteColor: androidx.compose.ui.graphics.Co
                 withStyle(SpanStyle(color = tearColor)) { append(line) }
             else -> append(line)
         }
+    }
+    for (link in Links.findAll(body)) {
+        addLink(
+            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                tag = link.url,
+                styles = androidx.compose.ui.text.TextLinkStyles(
+                    SpanStyle(color = linkColor, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)),
+                linkInteractionListener = { onLink(link.url) },
+            ),
+            link.start, link.end,
+        )
     }
 }
 

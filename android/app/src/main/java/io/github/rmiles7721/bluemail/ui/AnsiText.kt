@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,6 +45,9 @@ import kotlin.math.roundToInt
  *
  * Two fingers pinch to zoom in (up to [MAX_ZOOM]x) and back out; one finger still
  * scrolls the message, and sideways once zoomed in.  Each message opens at 1x.
+ *
+ * A long press opens a menu: the link under the finger (open in the browser / copy),
+ * copy all the text, or pick some of it to copy - the picture itself can't be selected.
  */
 @Composable
 fun AnsiText(text: String, modifier: Modifier = Modifier) {
@@ -52,6 +57,13 @@ fun AnsiText(text: String, modifier: Modifier = Modifier) {
     var zoom by remember(text) { mutableFloatStateOf(1f) }
     val hScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    // long-press menu: null = closed; "" = no link under the finger
+    var menuUrl by remember(text) { mutableStateOf<String?>(null) }
+    var selecting by remember(text) { mutableStateOf(false) }
+    menuUrl?.let { url ->
+        AnsiTextMenu(plain, url.ifEmpty { null }, onSelect = { menuUrl = null; selecting = true }, onDismiss = { menuUrl = null })
+    }
+    if (selecting) SelectTextDialog(plain) { selecting = false }
     // Pinch zoom: watch every gesture before the scrollers (and the message pager) do; when
     // two or more fingers are down, take the gesture and zoom around the point between them.
     val pinch = Modifier.pointerInput(text) {
@@ -98,7 +110,17 @@ fun AnsiText(text: String, modifier: Modifier = Modifier) {
                     .horizontalScroll(hScroll)
                     .width(cellDp * cols)
                     .height(cellDp * 2 * screen.rows.size.coerceAtLeast(1))
-                    .semantics { contentDescription = plain },
+                    .semantics { contentDescription = plain }
+                    .pointerInput(screen, cellW) {
+                        detectTapGestures(onLongPress = { at ->
+                            val col = (at.x / cellW).toInt()
+                            val row = (at.y / cellH).toInt()
+                            val rowText = { r: Int ->
+                                screen.rows[r].joinToString("") { (it?.ch ?: ' ').toString() }.trimEnd()
+                            }
+                            menuUrl = Links.atCell(rowText, screen.rows.size, cols, row, col).orEmpty()
+                        })
+                    },
             ) {
                 val c = drawContext.canvas.nativeCanvas
                 val bgPaint = Paint()

@@ -104,6 +104,19 @@ object BbsText {
     fun qwkDate(millis: Long): String =
         SimpleDateFormat("MM-dd-yy HH:mm", Locale.US).format(java.util.Date(millis))
 
+    /**
+     * The FidoNet address a message came from, for a netmail reply: the MSGID kludge's
+     * address, or else the one at the end of the " * Origin:" line.  Null if neither has one.
+     */
+    fun originAddress(body: String): String? {
+        val addr = Regex("""(\d+:\d+/\d+(?:\.\d+)?)""")
+        body.lineSequence().firstOrNull { it.startsWith("\u0001MSGID:") }?.let { line ->
+            addr.find(line.substringAfter("MSGID:"))?.let { return it.groupValues[1] }
+        }
+        val origin = body.lineSequence().lastOrNull { it.trimStart().startsWith("* Origin:") } ?: return null
+        return Regex("""\((\d+:\d+/\d+(?:\.\d+)?)(?:@[\w.-]+)?\)\s*$""").find(origin)?.groupValues?.get(1)
+    }
+
     /** Hide FidoNet kludge (^A) lines and SEEN-BY lines from display. */
     fun stripKludges(body: String): String =
         body.lineSequence()
